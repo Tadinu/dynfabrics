@@ -4,15 +4,14 @@ import numpy as np
 from tqdm import tqdm
 import logging
 
-from forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
+from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 
-from robotmodels.utils.robotmodel import RobotModel, LocalRobotModel
-from urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
-from urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
-from urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
+from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
+from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
 
-from mpscenes.obstacles.sphere_obstacle import SphereObstacle
-from mpscenes.goals.goal_composition import GoalComposition
+from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
+from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
 
@@ -77,7 +76,7 @@ def initalize_environment(render: bool, enforce_real_time: bool):
             "child_link": 'base_link',
             "desired_position": [3.5, 0.5],
             "epsilon": 0.1,
-            "type": "staticSubGoal"
+            "type": SubGoalType.STATIC
         }
     }
     augmented_goal_dict = {
@@ -176,7 +175,7 @@ def set_planner(goal: GoalComposition):
     planner.set_components(
         collision_links=collision_links,
         goal=goal,
-        number_obstacles=1,
+        number_obstacles_sphere=1,
     )
     planner.concretize(mode='vel', time_step=DT)
     return planner

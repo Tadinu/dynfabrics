@@ -1,4 +1,4 @@
-toml
+
 [tool.poetry]
 name = "dynfabrics"
 version = "0.10.0"
@@ -17,11 +17,9 @@ geomdl = "*"
 pyquaternion = "*"
 pickle-mixin = "*"
 quaternionic = "*"
-mpscenes = "*"
 pynput = "*"
 vector = "*"
 deprecation = "*"
-forwardkinematics = "*"
 
 [tool.poetry.group.dev]
 optional = true
@@ -37,8 +35,9 @@ isort = "*"
 optional = true
 
 [tool.poetry.group.tutorials.dependencies]
-matplotlib = "^3.7.0"
-jupyterlab = "^3.6.1"
+planarenvs = "*"
+matplotlib = "*"
+jupyterlab = "*"
 planarenvs = "^1.5.1"
 
 [tool.poetry.group.agents]
