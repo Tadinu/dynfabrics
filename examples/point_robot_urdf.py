@@ -14,7 +14,8 @@ from urdfenvs.sensors.full_sensor import FullSensor
 from mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from mpscenes.goals.goal_composition import GoalComposition
 
-from fabrics.planner.parameterized_planner import ParameterizedFabricPlanner
+from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
+
 
 # Fabrics example for a 3D point mass robot. The fabrics planner uses a 2D point
 # mass to compute actions for a simulated 3D point mass.
@@ -57,27 +58,27 @@ def initalize_environment(render: bool, enforce_real_time: bool):
         GenericMujocoRobot(xml_file=xml_file, mode="vel"),
     ]
     full_sensor = FullSensor(
-            goal_mask=["position", "weight"],
-            obstacle_mask=["position", "size"],
-            variance=0.0,
+        goal_mask=["position", "weight"],
+        obstacle_mask=["position", "size"],
+        variance=0.0,
             physics_engine_name='mujoco',
     )
     static_obst_dict = {
-            "type": "sphere",
+        "type": "sphere",
             "geometry": {"position": [2.0, 0.8, 0.0], "radius": 1.0},
     }
     obst1 = SphereObstacle(name="staticObst1", content_dict=static_obst_dict)
     goal_dict = {
-            "subgoal0": {
+        "subgoal0": {
                 "weight": 0.25,
-                "is_primary_goal": True,
-                "indices": [0, 1],
-                "parent_link" : 'world',
-                "child_link" : 'base_link',
-                "desired_position": [3.5, 0.5],
-                "epsilon" : 0.1,
-                "type": "staticSubGoal"
-            }
+            "is_primary_goal": True,
+            "indices": [0, 1],
+            "parent_link": 'world',
+            "child_link": 'base_link',
+            "desired_position": [3.5, 0.5],
+            "epsilon": 0.1,
+            "type": "staticSubGoal"
+        }
     }
     augmented_goal_dict = {
             "subgoal0": {
@@ -227,6 +228,7 @@ def run_point_robot_urdf(T=100, render=True, enforce_real_time=True):
 
     env.close()
     return {}
+
 
 if __name__ == "__main__":
     render = True if sys.argv[1] == 'render' else False
