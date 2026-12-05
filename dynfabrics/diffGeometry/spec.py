@@ -13,10 +13,11 @@ from dynfabrics.helpers.variables import Variables
 
 class Spec:
     """description"""
-
+    name: str
     _vars: Variables
 
     def __init__(self, M: ca.SX, **kwargs):
+        self.name = "Spec"
         self._x_ref_name = "x_ref"
         self._xdot_ref_name = "xdot_ref"
         self._xddot_ref_name = "xddot_ref"
@@ -90,7 +91,7 @@ class Spec:
         for refTraj in self._refTrajs:
             var += refTraj._vars
         self._funs = CasadiFunctionWrapper(
-            "funs", var, {"M": self.M(), "f": self.f(), "xddot": self._xddot}
+            f"dynfabrics_{self.name}", var, {"M": self.M(), "f": self.f(), "xddot": self._xddot}
         )
 
     def evaluate(self, **kwargs):

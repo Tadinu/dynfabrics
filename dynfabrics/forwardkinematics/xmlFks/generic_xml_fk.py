@@ -23,7 +23,7 @@ class GenericXMLFk(ForwardKinematics):
         self._mjcf = self.read_xml()
         self._n = self._mjcf.degrees_of_freedom()
         self._q_ca = ca.SX.sym("q", self._n)
-        self._mount_transformation = np.identity(4)
+        self._base_transform = np.identity(4)
         if base_type in ["diffdrive"]:
             self._q_base = ca.SX.sym("q_base", 3)
         self.generate_functions()
@@ -84,7 +84,7 @@ class GenericXMLFk(ForwardKinematics):
             fk = self._mjcf.get_forward_kinematics(
                 parent_link, child_link, q, link_transformation, symbolic_parameters
             )["T_fk"]
-            fk = ca.mtimes(self._mount_transformation, fk)
+            fk = ca.mtimes(self._base_transform, fk)
 
         if position_only:
             fk = fk[:3, 3]

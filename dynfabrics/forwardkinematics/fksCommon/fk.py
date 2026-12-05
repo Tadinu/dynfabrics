@@ -13,7 +13,7 @@ class ForwardKinematics():
         pass
 
     def set_mount_transformation(self, mount_transformation: np.ndarray):
-        self._mount_transformation = mount_transformation
+        self._base_transform = mount_transformation
 
     def n(self) -> int:
         return self._n

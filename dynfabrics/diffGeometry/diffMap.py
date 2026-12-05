@@ -6,6 +6,7 @@ from dynfabrics.helpers.variables import Variables
 
 
 class DifferentialMap:
+    name: str
     _vars: Variables
     _J: ca.SX
     _Jdot: ca.SX
@@ -13,6 +14,7 @@ class DifferentialMap:
     def __init__(self, phi: ca.SX, variables: Variables, **kwargs):
         assert isinstance(phi, ca.SX)
         assert isinstance(variables, Variables)
+        self.name = "diffmap"
         self._vars = variables
         Jdot_sign = -1
         if 'Jdot_sign' in kwargs.keys():
@@ -32,7 +34,7 @@ class DifferentialMap:
 
     def concretize(self) -> None:
         self._funs = CasadiFunctionWrapper(
-            "funs", self._vars, {"phi": self._phi, "J": self._J, "Jdot": self._Jdot}
+            f"dynfabrics_{self.name}", self._vars, {"phi": self._phi, "J": self._J, "Jdot": self._Jdot}
         )
 
     def params(self) -> dict:
@@ -63,6 +65,7 @@ class DynamicDifferentialMap(DifferentialMap):
     _Jdotqdot: ca.SX
 
     def __init__(self, variables: Variables, ref_names=['x_ref', 'xdot_ref', 'xddot_ref'], **kwargs):
+        self.name = "dyndiffmap"
         self._x_ref_name = ref_names[0]
         self._xdot_ref_name = ref_names[1]
         self._xddot_ref_name = ref_names[2]
@@ -88,7 +91,7 @@ class DynamicDifferentialMap(DifferentialMap):
 
     def concretize(self) -> None:
         self._funs = CasadiFunctionWrapper(
-            "funs", self._vars, {"x_rel": self._phi, "xdot_rel": self._phi_dot}
+            f"dynfabrics_{self.name}", self._vars, {"x_rel": self._phi, "xdot_rel": self._phi_dot}
         )
 
     def forward(self, **kwargs):
