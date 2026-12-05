@@ -1,5 +1,4 @@
-import casadi as ca
-from dynfabrics.helpers.variables import Variables
+import torch
 import numpy as np
 import os
 import pickle
@@ -7,15 +6,20 @@ import _pickle as cPickle
 import bz2
 import logging
 
+import casadi as ca
+from cusadi import CusadiFunction
+from dynfabrics.helpers.variables import Variables
+
 
 class InputMissmatchError(Exception):
     pass
 
 
-class CasadiFunctionWrapper(object):
-
-    def __init__(self, name: str, variables: Variables, expressions: dict):
+class CasadiFunctionWrapper:
+    def __init__(self, name: str, variables: Variables, expressions: dict,
+                 batch_size: int = 1):
         self._name = name
+        self._batch_size = batch_size
         self._inputs = variables.asDict()
         self._expressions = expressions
         self._argument_dictionary = variables.parameters_values()
@@ -24,9 +28,11 @@ class CasadiFunctionWrapper(object):
         self._input_keys = []
         self._expression_keys = []
         self._expression_values = []
-        self.create_function()
+        self._function = None
+        self._batched_function = None
+        self.create_functions()
 
-    def create_function(self):
+    def create_functions(self):
         for input_key, input_value in self._inputs.items():
             self._input_keys.append(input_key)
             self._input_values.append(input_value)
@@ -36,17 +42,60 @@ class CasadiFunctionWrapper(object):
         self.print_self()
         self._function = ca.Function(self._name, self._input_values, self._expression_values, self._input_keys,
                                      self._expression_keys)
+        self.create_batched_func()
 
     def function(self) -> ca.Function:
         return self._function
 
+    def create_batched_func(self):
+        if self._batch_size > 1:
+            # Try loading batched CasADi function from disk
+            try:
+                self._batched_function = CusadiFunction(self._function, self._batch_size)
+            except:
+                # Save batched CasADi function to disk
+                casadi_filename = f"{self._name}.casadi"
+                self._function.save(casadi_filename)
+                print(f"Saved batched CasADi function to {os.path.abspath(casadi_filename)} "
+                      f"- Batch size: {self._batch_size}")
+                assert False, (f"Failed to load batched function for {self._name}\n"
+                               f"For it to be invoked(evaluated), Please compile `{casadi_filename}` to `lib{self._name}.so`\n"
+                               f"by Cusadi's `run_codegen.py --fn={self._name}`")
+
+    @property
+    def is_batched(self) -> bool:
+        return self._batch_size > 1
+
     def print_self(self):
-        print("Func Name", self._name)
-        print("Input names", self._input_keys)
-        print("Input values", self._input_values)
-        print("Expression names", self._expression_keys)
+        print(f"Func Name", self._name)
+        print("Input names:", self._input_keys)
+        print("Input values:", self._input_values)
+        print("Expression names:", self._expression_keys)
         # print("Expression values", self._expression_values)
-        print("Arg dict", self._argument_dictionary)
+        print("Arg dict:", self._argument_dictionary)
+
+    def print_batched_function(self):
+        import inspect
+        # print(inspect.signature(self._batched_function.evaluate))
+        # print(inspect.getsource(type(self._batched_function).evaluate))
+        # print(inspect.getsource(type(self._batched_function)._prepareInputTensor))
+
+        assert len(inputs) == self._batched_function.fn_casadi.n_in()
+
+        for i, (key, tensor) in enumerate(zip(self._input_keys, inputs)):
+            print(
+                f"{i}: {key:35s} "
+                f"shape={tuple(tensor.shape)}, "
+                f"numel={tensor.numel()}, "
+                f"dtype={tensor.dtype}, "
+                f"device={tensor.device}, "
+                f"contiguous={tensor.is_contiguous()}"
+            )
+        print("num_instances:", self._batched_function.num_instances)
+        print("n_in:", self._batched_function.fn_casadi.n_in())
+
+        print(inspect.getsource(type(self._batched_function).__init__))
+        print(inspect.getsource(type(self._batched_function)._setup))
 
     def serialize(self, file_name):
         with bz2.BZ2File(file_name, 'w') as f:
@@ -55,6 +104,18 @@ class CasadiFunctionWrapper(object):
 
     def evaluate(self, **kwargs):
         self.process_inputs(**kwargs)
+
+        # Run Cusadi
+        if self._batched_function:
+            inputs = [torch.as_tensor(kwargs[key], dtype=torch.float64, device="cuda").contiguous()
+                      for key in self._input_keys]
+            self._batched_function.evaluate(inputs)
+
+            if False:
+                self.print_batched_function()
+            return self._batched_function.outputs_sparse
+
+        # Run Casadi
         try:
             # print(self._function.generate())
             # print(len(self._function.name_in()), self._function.name_in())
@@ -130,7 +191,8 @@ class CasadiFunctionWrapper(object):
                 for link_nr, radius_body_j in kwargs[key].items():
                     try:
                         key = \
-                        [body_size_input for body_size_input in body_size_inputs if str(link_nr) in body_size_input][0]
+                            [body_size_input for body_size_input in body_size_inputs if
+                             str(link_nr) in body_size_input][0]
                     except IndexError as e:
                         logging.warning(
                             f"No body link with index {link_nr} in the inputs. Body link {link_nr} is ignored.")

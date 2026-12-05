@@ -186,7 +186,7 @@ def run_albert_reacher_example(n_steps=10000, render=True):
             ob_robot['joint_state']['velocity'][2]
         ])
         q = ob_robot["joint_state"]["position"][:-2]
-        fk_hand = planner._forward_kinematics.numpy(q, 'panda_hand', position_only=True)
+        fk_hand = planner._fk.numpy(q, 'panda_hand', position_only=True)
         print(fk_hand)
         index = 15
         name = pybullet.getJointInfo(1, index)

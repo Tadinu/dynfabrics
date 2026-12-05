@@ -69,17 +69,20 @@ def compute_rotation_matrix(angles) -> np.ndarray:
         raise (InvalidRotationAnglesError)
 
 
-class ParameterizedFabricPlanner(object):
+class ParameterizedFabricPlanner:
+    name: str
     _dof: int
     _config: FabricPlannerConfig
     _problem_configuration: ProblemConfiguration
     leaves: Dict[str, Leaf]
     _ref_sign: int
 
-    def __init__(self, dof: int, fk: ForwardKinematics, **kwargs):
+    def __init__(self, dof: int, fk: ForwardKinematics, batch_size: int, **kwargs):
+        self.name = "param_planner"
         self._dof = dof
         self._config = FabricPlannerConfig(**kwargs)
         self._fk = fk
+        self._batch_size = batch_size
         self.initialize_joint_variables()
         self.set_base_geometry()
         self._target_velocity = np.zeros(self._geometry.x().size()[0])
@@ -92,11 +95,11 @@ class ParameterizedFabricPlanner(object):
         self._config = FabricPlannerConfig(**fabrics_configuration)
 
     def initialize_joint_variables(self):
-        q = ca.SX.sym("q", self._dof)
-        qdot = ca.SX.sym("qdot", self._dof)
-        self._variables = Variables(state_variables={"q": q, "qdot": qdot})
+        self._variables = Variables(state_variables={"q": ca.SX.sym("q", self._dof),
+                                                     "qdot": ca.SX.sym("qdot", self._dof)})
 
     def set_base_geometry(self):
+        # self._variables.add_parameters({"base_pose": ca.SX.sym("base_pose", 7)})
         q = self._variables.position_variable()
         qdot = self._variables.velocity_variable()
         new_parameters, base_energy = parse_symbolic_input(self._config.base_energy, q, qdot)
@@ -717,15 +720,12 @@ class ParameterizedFabricPlanner(object):
         else:
             raise Exception(f"Unknown forcing type {self._config.forcing_type}.")
 
+        func_name = f"dynfabrics_{self.name}_{mode}"
         if mode == 'acc':
-            self._funs = CasadiFunctionWrapper(
-                "funs", self.variables, {"action": xddot}
-            )
+            self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": xddot}, self._batch_size)
         elif mode == 'vel':
             action = self._geometry.xdot() + time_step * xddot
-            self._funs = CasadiFunctionWrapper(
-                "funs", self.variables, {"action": action}
-            )
+            self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": action}, self._batch_size)
 
     def serialize(self, file_name: str):
         """
@@ -770,7 +770,7 @@ class ParameterizedFabricPlanner(object):
         The action is nullified if its magnitude is very large or very small.
         """
         evaluations = self._funs.evaluate(**kwargs)
-        action = evaluations["action"]
+        action = evaluations[0].squeeze().cpu().numpy() if self._funs.is_batched else evaluations["action"]
         # Debugging
         # logging.debug(f"a_ex: {evaluations['a_ex']}")
         # logging.debug(f"alhpa_forced_geometry: {evaluations['alpha_forced_geometry']}")

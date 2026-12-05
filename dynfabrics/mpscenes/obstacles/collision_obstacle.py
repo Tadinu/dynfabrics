@@ -6,7 +6,6 @@ import numpy as np
 
 from scipy.spatial.transform import Rotation
 from dynfabrics.mpscenes.common.component import MPComponent
-import mjmanip.mj_utils
 
 
 def quaternion_to_homogeneous_matrix(translation: np.ndarray, quaternion: np.ndarray) -> np.ndarray:

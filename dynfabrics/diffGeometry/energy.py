@@ -27,6 +27,7 @@ class Lagrangian(object):
     """description"""
 
     def __init__(self, l: ca.SX, **kwargs):
+        self.name = "lagrangian"
         assert isinstance(l, ca.SX)
         self._l = l
         self.process_arguments(**kwargs)
@@ -136,7 +137,7 @@ class Lagrangian(object):
         for refTraj in self._refTrajs:
             var += refTraj._vars
         self._funs = CasadiFunctionWrapper(
-            "funs", var, {"H": self._H}
+            f"dynfabrics_{self.name}", var, {"H": self._H}
         )
 
     def ref_names(self) -> list:
@@ -179,6 +180,7 @@ class Lagrangian(object):
 
 class FinslerStructure(Lagrangian):
     def __init__(self, lg: ca.SX, **kwargs):
+        self.name = "finsler"
         self._lg = lg
         l = 0.5 * lg ** 2
         super().__init__(l, **kwargs)
@@ -186,7 +188,7 @@ class FinslerStructure(Lagrangian):
     def concretize(self):
         super().concretize()
         self._funs_lg = CasadiFunctionWrapper(
-            "funs", self._vars, {"Lg": self._lg}
+            f"dynfabrics_{self.name}", self._vars, {"Lg": self._lg}
         )
 
     def evaluate(self, **kwargs):

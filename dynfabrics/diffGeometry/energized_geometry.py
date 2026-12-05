@@ -31,6 +31,7 @@ class EnergizedGeometry(Spec):
 
 class WeightedGeometry(Spec):
     def __init__(self, **kwargs):
+        self.name = "weighted_geom"
         self._x_ref_name = "x_ref"
         self._xdot_ref_name = "xdot_ref"
         self._xddot_ref_name = "xddot_ref"
@@ -81,7 +82,7 @@ class WeightedGeometry(Spec):
         )
         """
         self._funs = CasadiFunctionWrapper(
-            "funs", var, {"M": self.M(), 'f': self.f(), 'xddot': self._xddot, 'alpha': self._alpha}
+            f"dynfabrics_{self.name}", var, {"M": self.M(), 'f': self.f(), 'xddot': self._xddot, 'alpha': self._alpha}
         )
 
     def evaluate(self, **kwargs):

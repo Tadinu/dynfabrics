@@ -27,14 +27,17 @@ class NonHolonomicParameterizedFabricPlanner(ParameterizedFabricPlanner):
     def __init__(
             self,
             dof: int,
-            adam_kindyn: ForwardKinematics,
+            fk: ForwardKinematics,
             facing_direction: str = '-y',
+            batch_size: int = 1,
             **kwargs
     ):
+        self.name = "holonomic_planner"
+        self._batch_size = batch_size
         self.leaves = {}
         self._dof = dof
         self._config = NonHolonomicFabricPlannerConfig(**kwargs)
-        self._forward_kinematics = adam_kindyn
+        self._fk = fk
         self.initialize_joint_variables()
         self.set_base_geometry()
         self._target_velocity = np.zeros(self._geometry.x().size()[0])
@@ -79,7 +82,7 @@ class NonHolonomicParameterizedFabricPlanner(ParameterizedFabricPlanner):
         new_parameters, M_arm_energy = parse_symbolic_input(self._config.M_arm_energy, q, qdot)
         self._variables.add_parameters(new_parameters)
         M_base = ca.SX(np.identity(q.size()[0]))
-        M_base[0:3, 0:3] = M_base_energy
+        M_base[:3, :3] = M_base_energy
         M_base[3:q.size()[0], 3:q.size()[0]] = M_arm_energy
         base_energy = 0.5 * ca.dot(qdot, ca.mtimes(M_base, qdot))
         base_geometry = Geometry(h=ca.SX(np.zeros(self._dof)), var=self.variables)
@@ -87,9 +90,8 @@ class NonHolonomicParameterizedFabricPlanner(ParameterizedFabricPlanner):
         self._geometry = WeightedGeometry(g=base_geometry, le=base_lagrangian)
 
     def extra_terms_function(self):
-        extra_terms_functions = CasadiFunctionWrapper("extra_terms", self._variables,
-                                                      {"J_nh": self._J_nh, "f_extra": self._f_extra})
-        return extra_terms_functions
+        return CasadiFunctionWrapper("dynfabrics_extra_terms", self._variables,
+                                     {"J_nh": self._J_nh, "f_extra": self._f_extra})
 
     def concretize(self, mode='acc', time_step=None):
         if mode == 'vel':
@@ -126,12 +128,10 @@ class NonHolonomicParameterizedFabricPlanner(ParameterizedFabricPlanner):
             logging.error(e)
             self._geometry.concretize()
             xddot = self._geometry._xddot - self._geometry._alpha * self._geometry._vars.velocity_variable()
+        func_name = f"dynfabrics_{self.name}_{mode}"
         if mode == 'acc':
-            self._funs = CasadiFunctionWrapper(
-                "funs", self.variables, {"action": xddot}
-            )
+            self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": xddot},
+                                               batch_size=self._batch_size)
         elif mode == 'vel':
-            action = self._qudot + time_step * xddot
-            self._funs = CasadiFunctionWrapper(
-                "funs", self.variables, {"action": action}
-            )
+            self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": self._qudot + time_step * xddot},
+                                               batch_size=self._batch_size)
