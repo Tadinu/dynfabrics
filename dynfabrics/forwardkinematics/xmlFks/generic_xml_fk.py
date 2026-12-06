@@ -23,7 +23,6 @@ class GenericXMLFk(ForwardKinematics):
         self._mjcf = self.read_xml()
         self._n = self._mjcf.degrees_of_freedom()
         self._q_ca = ca.SX.sym("q", self._n)
-        self._base_transform = np.identity(4)
         if base_type in ["diffdrive"]:
             self._q_base = ca.SX.sym("q_base", 3)
         self.generate_functions()
@@ -42,18 +41,22 @@ class GenericXMLFk(ForwardKinematics):
     def generate_functions(self):
         self._fks = {}
         for link in self._mjcf.link_names():
+            if not self._mjcf.is_on_chain(link):
+                continue  # off-chain frames have no FK from root_link
             if self._base_type in ["diffdrive"]:
                 q = ca.vcat([self._q_base, self._q_ca])
             else:
                 q = self._q_ca
             fname = "fk" + "".join(c if c.isalnum() else "_" for c in link)
-            self._fks[link] = ca.Function(fname, [q], [self.casadi(q, link)])
+            self._fks[link] = ca.Function(fname, [self._base_transform_ca, q],
+                                          [self.casadi(q, link, base_transform=self._base_transform_ca)])
 
     def casadi(self,
                q: ca.SX,
                child_link: str,
                parent_link: Union[str, None] = None,
-               link_transformation=np.eye(4),
+               base_transform: ca.SX = ca.SX.eye(4),
+               link_transformation: np.ndarray = np.identity(4),
                position_only=False,
                symbolic_parameters=None):
         if symbolic_parameters is None:
@@ -84,7 +87,7 @@ class GenericXMLFk(ForwardKinematics):
             fk = self._mjcf.get_forward_kinematics(
                 parent_link, child_link, q, link_transformation, symbolic_parameters
             )["T_fk"]
-            fk = ca.mtimes(self._base_transform, fk)
+            fk = ca.mtimes(base_transform, fk)
 
         if position_only:
             fk = fk[:3, 3]
@@ -94,39 +97,33 @@ class GenericXMLFk(ForwardKinematics):
               q: np.ndarray,
               child_link: str,
               parent_link: Union[str, None] = None,
-              link_transformation=np.eye(4),
-              position_only=False):
-        if child_link not in self._fks and child_link != self._root_link:
-            raise LinkNotInXMLError(
-                f"""The link you have requested, {child_link}, is not in the urdf.
-                    Possible links are  {self.robot.link_names()}"""
-            )
+              base_transform: np.ndarray = np.identity(4),
+              link_transformation: np.ndarray = np.identity(4),
+              position_only: bool = False):
         if parent_link is None:
             parent_link = self._root_link
-        if parent_link not in self._fks and parent_link != self._root_link:
-            raise LinkNotInXMLError(
-                f"""The link you have requested, {parent_link}, is not in the urdf.
-                    Possible links are  {self.robot.link_names()}"""
-            )
-        if parent_link == self._root_link:
-            fk_parent = np.identity(4)
-        else:
-            fk_parent = self._fks[parent_link](q)
-        if child_link == self._root_link:
-            fk_child = np.identity(4)
-        else:
-            fk_child = self._fks[child_link](q)
-        tf_parent_child = np.dot(np.linalg.inv(fk_parent), fk_child)
-        tf_parent_child = np.dot(
-            link_transformation, tf_parent_child
-        )  # ToDo check if correct
+        for link in (child_link, parent_link):
+            if link not in self._fks:
+                raise LinkNotInXMLError(
+                    f"""The link you have requested, {link}, is not in the xml.
+                        Possible links are  {self._mjcf.link_names()}"""
+                )
+        q = np.asarray(q, dtype=float).reshape(-1)
+        fk_parent = self._fks[parent_link](base_transform, q).full()
+        fk_child = self._fks[child_link](base_transform, q).full()
+        # NOTE: NumPy's expression evaluation is from left -> right!
+        # same convention as the casadi path: fixed offset in the child link's frame
+        # OR: np.linalg.inv(fk_parent) @ fk_child
+        tf_parent_child = np.linalg.solve(fk_parent, fk_child) @ link_transformation
         if position_only:
-            return tf_parent_child[0:3, 3]
-        else:
-            return tf_parent_child
+            return tf_parent_child[:3, 3]
+        return tf_parent_child
 
-    def fk(self, q, child_link, parent_link=None, link_transformation=np.eye(4), position_only=False):
+    def fk(self, q: Union[np.ndarray, ca.SX], child_link, parent_link=None,
+           base_transform: Union[np.ndarray, ca.SX] = ca.SX.eye(4), link_transformation=np.eye(4), position_only=False):
         """Backwards compatible entry point: casadi for symbolic q, numpy otherwise."""
         if isinstance(q, ca.SX):
-            return self.casadi(q, child_link, parent_link, link_transformation, position_only)
-        return self.numpy(q, child_link, parent_link, link_transformation, position_only)
+            return self.casadi(q, child_link, parent_link, base_transform, link_transformation, position_only)
+
+        assert isinstance(base_transform, np.ndarray), "If `q` is an np.ndarray, so must be `base_transform`!"
+        return self.numpy(q, child_link, parent_link, base_transform, link_transformation, position_only)

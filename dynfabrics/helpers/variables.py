@@ -1,7 +1,8 @@
-from typing import Union
+from typing import Optional, Union
 import casadi as ca
 import numpy as np
 from copy import deepcopy
+
 
 class ParameterNotFoundError(Exception):
     pass
@@ -60,13 +61,15 @@ class Variables(object):
         try:
             return self._parameters[name]
         except KeyError as key_error:
-            raise ParameterNotFoundError(f"Parameter {name} not in variables, available ones are {self._parameters.keys()}")
+            raise ParameterNotFoundError(
+                f"Parameter {name} not in variables, available ones are {self._parameters.keys()}")
 
-    def position_variable(self) -> ca.SX:
-        return self.variable_by_name(self._state_variable_names[0])
+    # TODO: Index-based search is kinda cheesy, clumsy
+    def position_variable(self, name: Optional[str] = None) -> ca.SX:
+        return self.variable_by_name(name if name else self._state_variable_names[0])
 
-    def velocity_variable(self) -> ca.SX:
-        return self.variable_by_name(self._state_variable_names[1])
+    def velocity_variable(self, name: Optional[str] = None) -> ca.SX:
+        return self.variable_by_name(name if name else self._state_variable_names[1])
 
     def verify(self):
         for key in self._state_variables:
@@ -128,8 +131,8 @@ class Variables(object):
 
     def __str__(self):
         return (
-            "State variables: "
-            + self._state_variables.__str__()
-            + "| parameters : "
-            + self._parameters.__str__()
+                "State variables: "
+                + self._state_variables.__str__()
+                + "| parameters : "
+                + self._parameters.__str__()
         )
