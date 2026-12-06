@@ -60,7 +60,8 @@ class CasadiFunctionWrapper:
                       f"- Batch size: {self._batch_size}")
                 assert False, (f"Failed to load batched function for {self._name}\n"
                                f"For it to be invoked(evaluated), Please compile `{casadi_filename}` to `lib{self._name}.so`\n"
-                               f"by Cusadi's `run_codegen.py --fn={self._name}`")
+                               f"by Cusadi's `run_codegen.py --fn={self._name}`\n"
+                               f"Note: Make sure CMakeCache.txt is removed beforehands!")
 
     @property
     def is_batched(self) -> bool:
@@ -74,7 +75,7 @@ class CasadiFunctionWrapper:
         # print("Expression values", self._expression_values)
         print("Arg dict:", self._argument_dictionary)
 
-    def print_batched_function(self):
+    def print_batched_function(self, inputs, post_evaluation: bool):
         import inspect
         # print(inspect.signature(self._batched_function.evaluate))
         # print(inspect.getsource(type(self._batched_function).evaluate))
@@ -97,6 +98,28 @@ class CasadiFunctionWrapper:
         print(inspect.getsource(type(self._batched_function).__init__))
         print(inspect.getsource(type(self._batched_function)._setup))
 
+        print("POST EVALUATION ---------------------------")
+        if post_evaluation:
+            for i, t in enumerate(inputs):
+                same = bool(torch.equal(t[0], t[1]))
+                print(i, self._function.name_in(i), tuple(t.shape), t.dtype, t.stride(), t.is_contiguous(),
+                      "rows equal:", same)
+            print(self._function(*[inputs[i][1].cpu().numpy().reshape(self._function.size_in(i), order="F")
+                                   for i in range(self._function.n_in())]))  # CPU, row 1
+            torch.set_printoptions(precision=12)
+            print("q diff   :", (inputs[0][0] - inputs[0][1]).abs().max().item())
+            print("qdot diff:", (inputs[1][0] - inputs[1][1]).abs().max().item())
+            print("out diff :", (self._batched_function.outputs_sparse[0][0] -
+                                 self._batched_function.outputs_sparse[0][1]).abs().max().item())
+
+            # GPU vs CPU
+            gpu = self._batched_function.outputs_sparse[0].cpu().numpy()
+            ref = np.stack([self._function(*[inputs[i][b].cpu().numpy().reshape(self._function.size_in(i), order="F")
+                                             for i in range(self._function.n_in())]).full().ravel()
+                            for b in range(self._batch_size)])
+            print("GPU vs CPU", np.abs(gpu - ref).max(axis=1))
+        print("===========================================")
+
     def serialize(self, file_name):
         with bz2.BZ2File(file_name, 'w') as f:
             pickle.dump(self._function.serialize(), f)
@@ -110,9 +133,7 @@ class CasadiFunctionWrapper:
             inputs = [torch.as_tensor(kwargs[key], dtype=torch.float64, device="cuda").contiguous()
                       for key in self._input_keys]
             self._batched_function.evaluate(inputs)
-
-            if False:
-                self.print_batched_function()
+            # self.print_batched_function(inputs, post_evaluation=True)
             return self._batched_function.outputs_sparse
 
         # Run Casadi

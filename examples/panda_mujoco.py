@@ -1,16 +1,13 @@
-import os
-import numpy as np
-
 import mujoco as mj
-
+import numpy as np
 from dynfabrics.forwardkinematics.xmlFks.generic_xml_fk import GenericXMLFk
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
-from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
+from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
+from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
 
 from mjmanip.mj_utils import mj_model_joints_qids, MJ_GEOM_TYPES
 from mjmanip.robot.panda_nohand import PANDA_DYNFABRICS_XML_PATH
@@ -196,7 +193,9 @@ def run_panda_example(n_steps=10000, render=True):
     """
     subgoals = goal.sub_goals()
     arguments = {
-        **{f"x_goal_{i}": g.position() for i, g in enumerate(subgoals)},
+        **{f"x_ref_goal_{i}_leaf": g.position() for i, g in enumerate(subgoals)},
+        **{f"xdot_ref_goal_{i}_leaf": g.velocity() for i, g in enumerate(subgoals)},
+        **{f"xddot_ref_goal_{i}_leaf": g.acceleration() for i, g in enumerate(subgoals)},
         **{f"weight_goal_{i}": g.weight() for i, g in enumerate(subgoals)},
         **{f"radius_obst_{i}": o.size()[0] for i, o in enumerate(obstacles)},
         **{f"x_obst_{i}": o.position() for i, o in enumerate(obstacles)},
@@ -214,7 +213,9 @@ def run_panda_example(n_steps=10000, render=True):
     for i in range(n_steps):
         # trajectory_actual[i] = q
         action = planner.compute_action(q=env.scene_data.qpos[robot_qpos_ids],
-                                        qdot=env.scene_data.qvel[robot_qdof_ids], **arguments)
+                                        qdot=env.scene_data.qvel[robot_qdof_ids],
+                                        base_transform=np.eye(4),
+                                        **arguments)
         ob, reward, terminated, truncated, info = env.step(action)
 
         """

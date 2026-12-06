@@ -110,6 +110,7 @@ class Joint:
     axis: np.ndarray
     pos: np.ndarray
     body: str
+    ref: float = 0.0  # qpos0; MuJoCo's kinematics use (q - ref)
 
 
 @dataclass
@@ -160,9 +161,9 @@ class MJCFparser(object):
         self._degrees_of_freedom = 0
         self._parse_model()
         self.detect_link_names()
-        self._root_body = self._body_of(self._root_link)
+        self._root_body = self._owner_body(self._root_link)
         self._end_bodies = (
-            [self._body_of(e) for e in self._end_links]
+            [self._owner_body(e) for e in self._end_links]
             if self._end_links is not None else self._leaf_bodies()
         )
         self.set_active_joints()
@@ -186,7 +187,10 @@ class MJCFparser(object):
                 body.joints.append(Joint(name=self._name(obj.mjOBJ_JOINT, j, "joint"),
                                          type=_JOINT_TYPES[int(m.jnt_type[j])],
                                          axis=m.jnt_axis[j].copy(),
-                                         pos=m.jnt_pos[j].copy(), body=body_names[b]))
+                                         pos=m.jnt_pos[j].copy(), body=body_names[b],
+                                         ref=float(m.qpos0[m.jnt_qposadr[j]])
+                                         if int(m.jnt_type[j]) in (int(mj.mjtJoint.mjJNT_HINGE),
+                                                                   int(mj.mjtJoint.mjJNT_SLIDE)) else 0.0))
             self._bodies[body.name] = body
 
         # link name -> (owning body, local 4x4 transform w.r.t. that body)
@@ -209,7 +213,7 @@ class MJCFparser(object):
             if n:
                 self._frames.setdefault(n, (body_names[m.site_bodyid[s]], pose2T(m.site_pos[s], m.site_quat[s])))
 
-    def _body_of(self, link: Optional[str]) -> str:
+    def _owner_body(self, link: Optional[str]) -> str:
         if link is None:
             return WORLD
         if link not in self._frames:
@@ -276,7 +280,7 @@ class MJCFparser(object):
         return [j for b in self._active_chain(tip) for j in self._bodies[b].joints]
 
     def _active_chain(self, tip: str) -> List[str]:
-        return [b for b in self._ancestors(self._body_of(tip)) if b in self._active_bodies]
+        return [b for b in self._ancestors(self._owner_body(tip)) if b in self._active_bodies]
 
     # ------------------------- forward kinematics ----------------------- #
     def _body_frame(self, body: Body, symbolic_parameters: dict) -> casadiOrNumpy:
@@ -297,6 +301,7 @@ class MJCFparser(object):
 
     @staticmethod
     def _joint_frame(joint: Joint, qi) -> casadiOrNumpy:
+        qi = qi - joint.ref
         if joint.type == "hinge":
             R = axis2rotMat(joint.axis, qi)
             if isinstance(R, ca.SX):
@@ -308,23 +313,52 @@ class MJCFparser(object):
         t = ca.SX(joint.axis) * qi if isinstance(qi, ca.SX) else joint.axis * qi
         return homogeneous_transformation(translation=t)
 
-    def get_forward_kinematics(self,
-                               root,
-                               tip,
-                               q,
-                               link_transformation=np.eye(4),
-                               symbolic_parameters: Dict[str, Dict[str, ca.SX]] = None) -> Dict[str, ca.SX]:
-        """Returns the forward kinematics as a casadi expression."""
-        if symbolic_parameters is None:
-            symbolic_parameters = {}
-        if tip not in self._frames:
-            raise LinkNotInXMLError(f"Link {tip} is not in the xml. Possible links are {self.link_names()}")
+    def is_on_chain(self, link: str) -> bool:
+        if link not in self._frames:
+            return False
+        body = self._frames[link][0]
+        return body == self._root_body or body in self._active_bodies
+
+    def _check_on_chain(self, link: str) -> None:
+        """FK is only defined for frames on a path root_link -> end link."""
+        if link not in self._frames:
+            raise LinkNotInXMLError(f"Link {link} is not in the xml. Possible links are {self.link_names()}")
+        body = self._frames[link][0]
+        if body != self._root_body and body not in self._active_bodies:
+            raise LinkNotInXMLError(
+                f"Link {link} (body {body}) is not on a chain from root link {self._root_link} "
+                f"to the end links {self._end_links}.")
+
+    def _frame_from_root_body(self, link, q, symbolic_parameters) -> casadiOrNumpy:
+        """Pose of frame `link` expressed in the frame of the root *body*."""
+        # self._check_on_chain(link)
         T_fk = ca.SX.eye(4)
-        for name in self._active_chain(tip):
+        for name in self._active_chain(link):
             body = self._bodies[name]
             T_fk = ca.mtimes(T_fk, self._body_frame(body, symbolic_parameters))
             for joint in body.joints:
                 T_fk = ca.mtimes(T_fk, self._joint_frame(joint, q[self._joint_map[joint.name]]))
-        T_fk = ca.mtimes(T_fk, self._frames[tip][1])
-        T_fk = ca.mtimes(T_fk, link_transformation)
+        return ca.mtimes(T_fk, self._frames[link][1])
+
+    @staticmethod
+    def _rigid_inverse(T):
+        R, p = T[:3, :3], T[:3, 3]
+        return ca.vertcat(ca.horzcat(R.T, -ca.mtimes(R.T, p)), ca.DM([[0, 0, 0, 1]]))
+
+    def get_forward_kinematics(self, root, tip, q,
+                               link_transformation=np.eye(4),
+                               symbolic_parameters: Dict[str, Dict[str, ca.SX]] = None) -> Dict[str, ca.SX]:
+        """Pose of frame `tip` expressed in frame `root` (default: root_link) as a casadi expression."""
+        if symbolic_parameters is None:
+            symbolic_parameters = {}
+        if root is None:
+            root = self._root_link
+        T_tip = self._frame_from_root_body(tip, q, symbolic_parameters)
+        root_local = self._frames[root][1] if root in self._frames else None
+        if root != self._root_link or (root_local is not None and not np.allclose(root_local, np.eye(4))):
+            T_root = self._frame_from_root_body(root, q, symbolic_parameters)
+            T_tip = ca.mtimes(self._rigid_inverse(T_root), T_tip)
+        elif root_local is None:
+            raise LinkNotInXMLError(f"Link {root} is not in the xml. Possible links are {self.link_names()}")
+        T_fk = ca.mtimes(T_tip, link_transformation)
         return {"T_fk": T_fk}

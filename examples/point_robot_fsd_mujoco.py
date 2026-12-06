@@ -1,27 +1,18 @@
-from copy import deepcopy
-import os
-import shutil
 import logging
 import time
-import gymnasium as gym
-import numpy as np
-from typing_extensions import List, Union
-from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
-from dynfabrics.forwardkinematics.xmlFks.generic_xml_fk import GenericXMLFk
-from robotmodels.utils.robotmodel import RobotModel, LocalRobotModel
 
-from dynfabrics.urdfenvs.robots.generic_urdf.generic_diff_drive_robot import GenericDiffDriveRobot
+import numpy as np
+from dynfabrics.forwardkinematics.xmlFks.generic_xml_fk import GenericXMLFk
+from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
+from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
+from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
+from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
+from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
 from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
 from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
 from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
-
-from dynfabrics.urdfenvs.sensors.free_space_decomposition import FreeSpaceDecompositionSensor
-
-from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
-from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
-from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
-
-from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
+from dynfabrics.urdfenvs.sensors.mujoco.free_space_decomposition import \
+    FreeSpaceDecompositionSensorMujoco as FreeSpaceDecompositionSensor
 
 logging.basicConfig(level=logging.INFO)
 
@@ -33,11 +24,7 @@ ROBOTTYPE = 'pointRobot'
 ROBOTMODEL = 'pointRobot'
 CONTROL_MODE = 'vel'
 
-urdf_model = RobotModel(ROBOTMODEL)
-urdf_file = urdf_model.get_urdf_path()
-
-robot_model = LocalRobotModel(ROBOTTYPE, ROBOTMODEL)
-xml_file = robot_model.get_xml_path()
+MJCF_PATH = "./pointRobot/xml/pointRobot.xml"
 
 
 def get_goal_fsd():
@@ -48,7 +35,7 @@ def get_goal_fsd():
             "indices": [0, 1],
             "parent_link": 'world',
             "child_link": 'base_link',
-            "desired_position": [3.5, 0.5],
+            "desired_pose": [3.5, 0.5, 0.0, 1, 0, 0, 0],
             "epsilon": 0.1,
             "type": SubGoalType.STATIC
         }
@@ -65,12 +52,12 @@ def get_obstacles_fsd():
     obst1 = SphereObstacle(name="staticObst1", content_dict=static_obst_dict)
     static_obst_dict = {
         "type": "sphere",
-        "geometry": {"position": [0.0, 1.0, 0.15], "radius": 0.3},
+        "geometry": {"position": [0.0, 0.5, 0.15], "radius": 0.3},
     }
     obst2 = SphereObstacle(name="staticObst2", content_dict=static_obst_dict)
     static_obst_dict = {
         "type": "sphere",
-        "geometry": {"position": [3.0, 1.2, 0.15], "radius": 0.3},
+        "geometry": {"position": [3.0, 0.5, 0.15], "radius": 0.3},
     }
     obst3 = SphereObstacle(name="staticObst3", content_dict=static_obst_dict)
     static_obst_dict = {
@@ -100,8 +87,8 @@ def initalize_environment(render: bool = True):
     # del robot_model
     robots = [
         GenericMujocoRobot(
-            xml_file=xml_file,
-            mode=CONTROL_MODE,
+            xml_file=MJCF_PATH,
+            mode=CONTROL_MODE
         ),
     ]
 
@@ -128,9 +115,11 @@ def initalize_environment(render: bool = True):
     goal = get_goal_fsd()
     env = GenericMujocoEnv(robots=robots, obstacles=obstacles, goals=goal.sub_goals(),
                            sensors=[full_sensor],  # fsd_sensor
-                           width=1024,
-                           height=960,
-                           render=render)
+                           width=2048,
+                           height=2048,
+                           render=render,
+                           # enforce_real_time=True
+                           )
     env.reset(pos=pos0, vel=vel0)
     return env, goal, obstacles
 
@@ -152,13 +141,10 @@ def set_planner(goal: GoalComposition, dt: float):
     """
     collision_geometry = "-2.0 / (x ** 1) * xdot ** 2"
     collision_finsler = "1.0/(x**2) * (1 - ca.heaviside(xdot))* xdot**2"
-    absolute_path = os.path.dirname(os.path.abspath(__file__))
-    with open(absolute_path + "/point_robot.urdf", "r", encoding="utf-8") as file:
-        urdf = file.read()
     collision_links = ["base_link"]
     degrees_of_freedom = 3
-    forward_kinematics = GenericURDFFk(
-        urdf,
+    forward_kinematics = GenericXMLFk(
+        MJCF_PATH,
         root_link="world",
         end_links=["base_link"],
     )
@@ -206,7 +192,7 @@ def run_point_robot(n_steps=10000, render: bool = True):
         robot = observation['robot_0']
         full_sensor = robot['FullSensor']
         goals = full_sensor['goals']
-        goal_pos = lambda i: goals[i]['position'][0:2]
+        goal_pos = lambda i: goals[i]['position']
         goal_weight = lambda i: goals[i]['weight']
         obst = full_sensor['obstacles']
         obstacle_size = lambda i: obst[i]['size'][0]
@@ -216,7 +202,9 @@ def run_point_robot(n_steps=10000, render: bool = True):
             constraint_0=constraint_0,
             q=robot["joint_state"]["position"],
             qdot=robot["joint_state"]["velocity"],
-            x_goal_0=goal_pos(0),
+            x_ref_goal_0_leaf=goal_pos(0)[:2],
+            xdot_ref_goal_0_leaf=np.zeros(2),
+            xddot_ref_goal_0_leaf=np.zeros(2),
             weight_goal_0=goal_weight(0),
             radius_obst_0=obstacle_size(0),
             radius_obst_1=obstacle_size(1),

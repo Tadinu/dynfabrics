@@ -1,23 +1,20 @@
-import gymnasium as gym
-import sys
-import os
-import shutil
 import logging
+
 import numpy as np
-from importlib import resources
-
-# from adam.casadi import KinDynComputations
-
 from dynfabrics.forwardkinematics.xmlFks.generic_xml_fk import GenericXMLFk
+from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
+from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
+from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
+from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
+from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
 from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
 from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
 from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
-from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
-from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
-from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
-from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
 
 from mjmanip.robot.panda_nohand import PANDA_DYNFABRICS_XML_PATH
+
+
+# from adam.casadi import KinDynComputations
 
 
 def initalize_environment(render=True):
@@ -162,6 +159,7 @@ def run_panda_trajectory_example(n_steps=5000, render=True, dynamic_fabric: bool
         action = planner.compute_action(
             q=ob_robot["joint_state"]["position"],
             qdot=ob_robot["joint_state"]["velocity"],
+            base_transform=np.eye(4),
             x_ref_goal_0_leaf=sub_goal_0_position,
             xdot_ref_goal_0_leaf=sub_goal_0_velocity,
             xddot_ref_goal_0_leaf=sub_goal_0_acceleration,

@@ -12,13 +12,11 @@ class LinkNotInURDFError(Exception):
 
 
 class URDFForwardKinematics(ForwardKinematics):
-    def __init__(
-            self,
-            urdf: str,
-            root_link: str,
-            end_links: List[str],
-            base_type: str = "holonomic",
-    ):
+    def __init__(self,
+                 urdf: str,
+                 root_link: str,
+                 end_links: List[str],
+                 base_type: str = "holonomic"):
         super().__init__()
         self._urdf = urdf
         self._desc = urdf
@@ -28,7 +26,6 @@ class URDFForwardKinematics(ForwardKinematics):
         self.read_urdf()
         self._n = self.robot.degrees_of_freedom()
         self._q_ca = ca.SX.sym("q", self._n)
-        self._mount_transformation = np.identity(4)
         if base_type in ["diffdrive"]:
             self._q_base = ca.SX.sym("q_base", 3)
         self.generate_functions()
@@ -39,9 +36,7 @@ class URDFForwardKinematics(ForwardKinematics):
         return self._n
 
     def read_urdf(self):
-        self.robot = u2c.URDFparser(
-            root_link=self._root_link, end_links=self._end_links
-        )
+        self.robot = u2c.URDFparser(root_link=self._root_link, end_links=self._end_links)
         self.robot.from_string(self._urdf)
         self.robot.detect_link_names()
         self.robot.set_joint_variable_map()
@@ -53,18 +48,17 @@ class URDFForwardKinematics(ForwardKinematics):
                 q = ca.vcat([self._q_base, self._q_ca])
             else:
                 q = self._q_ca
-            ca_fun = ca.Function("fk" + link, [q], [self.casadi(q, link)])
+            ca_fun = ca.Function("fk" + link, [self._base_transform_caq],
+                                 [self.casadi(q, link, base_transform=self._base_transform_ca)])
             self._fks[link] = ca_fun
 
-    def casadi(
-            self,
-            q: ca.SX,
-            child_link: str,
-            parent_link: Union[str, None] = None,
-            link_transformation=np.eye(4),
-            position_only=False,
-            symbolic_parameters=None,
-    ):
+    def casadi(self, q: ca.SX,
+               child_link: str,
+               parent_link: Union[str, None] = None,
+               base_transform: ca.SX = ca.SX.eye(4),
+               link_transformation=np.eye(4),
+               position_only=False,
+               symbolic_parameters=None):
         if symbolic_parameters is None:
             symbolic_parameters = {}
         if parent_link is None:
@@ -93,20 +87,19 @@ class URDFForwardKinematics(ForwardKinematics):
             fk = self.robot.get_forward_kinematics(
                 parent_link, child_link, q, link_transformation, symbolic_parameters
             )["T_fk"]
-            fk = ca.mtimes(self._mount_transformation, fk)
+            fk = ca.mtimes(base_transform, fk)
 
         if position_only:
             fk = fk[0:3, 3]
         return fk
 
-    def numpy(
-            self,
-            q: ca.SX,
-            child_link: str,
-            parent_link: Union[str, None] = None,
-            link_transformation=np.eye(4),
-            position_only=False,
-    ):
+    def numpy(self,
+              q: ca.SX,
+              child_link: str,
+              parent_link: Union[str, None] = None,
+              base_transform: np.ndarray = np.identity(4),
+              link_transformation=np.eye(4),
+              position_only=False):
         if child_link not in self._fks and child_link != self._root_link:
             raise LinkNotInURDFError(
                 f"""The link you have requested, {child_link}, is not in the urdf.
@@ -120,11 +113,11 @@ class URDFForwardKinematics(ForwardKinematics):
                     Possible links are  {self.robot.link_names()}"""
             )
         if parent_link == self._root_link:
-            fk_parent = np.identity(4)
+            fk_parent = base_transform
         else:
             fk_parent = self._fks[parent_link](q)
         if child_link == self._root_link:
-            fk_child = np.identity(4)
+            fk_child = base_transform
         else:
             fk_child = self._fks[child_link](q)
         tf_parent_child = np.dot(np.linalg.inv(fk_parent), fk_child)

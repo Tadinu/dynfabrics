@@ -1,24 +1,16 @@
 import logging
+import os
 from copy import deepcopy
 from typing import Dict, List, Optional
-import os
 
 import casadi as ca
 import deprecation
 import numpy as np
-
-from pyquaternion import Quaternion
 from dynfabrics import __version__
-from dynfabrics.forwardkinematics import LinkDescriptionNotFoundError
-from dynfabrics.forwardkinematics.fksCommon.fk import ForwardKinematics
-from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
-from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
-from dynfabrics.mpscenes.goals.sub_goal import SubGoal
 from dynfabrics.components.energies.execution_energies import ExecutionLagrangian
 from dynfabrics.components.leaves.attractor import GenericAttractor
 from dynfabrics.components.leaves.dynamic_attractor import GenericDynamicAttractor
-from dynfabrics.components.leaves.dynamic_geometry import (
-    DynamicObstacleLeaf, GenericDynamicGeometryLeaf)
+from dynfabrics.components.leaves.dynamic_geometry import DynamicObstacleLeaf, GenericDynamicGeometryLeaf
 from dynfabrics.components.leaves.geometry import (AvoidanceLeaf,
                                                    CapsuleCuboidLeaf,
                                                    CapsuleSphereLeaf,
@@ -29,20 +21,25 @@ from dynfabrics.components.leaves.geometry import (AvoidanceLeaf,
                                                    SelfCollisionLeaf,
                                                    SphereCuboidLeaf)
 from dynfabrics.components.leaves.leaf import Leaf
-from dynfabrics.diffGeometry.diffMap import (DifferentialMap,
-                                             DynamicDifferentialMap)
+from dynfabrics.diffGeometry.diffMap import DifferentialMap, DynamicDifferentialMap
 from dynfabrics.diffGeometry.energized_geometry import WeightedGeometry
 from dynfabrics.diffGeometry.energy import Lagrangian
 from dynfabrics.diffGeometry.geometry import Geometry
 from dynfabrics.diffGeometry.speedControl import Damper
+from dynfabrics.forwardkinematics import LinkDescriptionNotFoundError
+from dynfabrics.forwardkinematics.fksCommon.fk import ForwardKinematics
 from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper
 from dynfabrics.helpers.constants import eps
 from dynfabrics.helpers.exceptions import ExpressionSparseError
 from dynfabrics.helpers.functions import is_sparse, parse_symbolic_input
 from dynfabrics.helpers.geometric_primitives import Sphere
 from dynfabrics.helpers.variables import Variables
+from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
+from dynfabrics.mpscenes.goals.sub_goal import SubGoal
+from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
 from dynfabrics.planner.configuration_classes import (FabricPlannerConfig,
                                                       ProblemConfiguration)
+from pyquaternion import Quaternion
 
 
 class InvalidRotationAnglesError(Exception):
@@ -71,13 +68,15 @@ def compute_rotation_matrix(angles) -> np.ndarray:
 
 class ParameterizedFabricPlanner:
     name: str
+    _fk: ForwardKinematics
     _dof: int
     _config: FabricPlannerConfig
     _problem_configuration: ProblemConfiguration
     leaves: Dict[str, Leaf]
     _ref_sign: int
+    batch_size: int
 
-    def __init__(self, dof: int, fk: ForwardKinematics, batch_size: int, **kwargs):
+    def __init__(self, dof: int, fk: ForwardKinematics, batch_size: int = 1, **kwargs):
         self.name = "param_planner"
         self._dof = dof
         self._config = FabricPlannerConfig(**kwargs)
@@ -96,15 +95,16 @@ class ParameterizedFabricPlanner:
 
     def initialize_joint_variables(self):
         self._variables = Variables(state_variables={"q": ca.SX.sym("q", self._dof),
-                                                     "qdot": ca.SX.sym("qdot", self._dof)})
+                                                     "qdot": ca.SX.sym("qdot", self._dof),
+                                                     "base_transform": self._fk._base_transform_ca})
 
     def set_base_geometry(self):
         # self._variables.add_parameters({"base_pose": ca.SX.sym("base_pose", 7)})
-        q = self._variables.position_variable()
-        qdot = self._variables.velocity_variable()
+        q = self._variables.position_variable("q")
+        qdot = self._variables.velocity_variable("qdot")
         new_parameters, base_energy = parse_symbolic_input(self._config.base_energy, q, qdot)
         self._variables.add_parameters(new_parameters)
-        base_geometry = Geometry(h=ca.SX(np.zeros(self._dof)), var=self.variables)
+        base_geometry = Geometry(h=ca.SX(np.zeros(self._dof)), var=self._variables)
         base_lagrangian = Lagrangian(base_energy, var=self._variables)
         self._geometry = WeightedGeometry(g=base_geometry, le=base_lagrangian)
 
@@ -118,23 +118,19 @@ class ParameterizedFabricPlanner:
 
     """ ADDING COMPONENTS """
 
-    def add_geometry(
-            self, forward_map: DifferentialMap, lagrangian: Lagrangian, geometry: Geometry
-    ) -> None:
+    def add_geometry(self, forward_map: DifferentialMap, lagrangian: Lagrangian, geometry: Geometry) -> None:
         assert isinstance(forward_map, DifferentialMap)
         assert isinstance(lagrangian, Lagrangian)
         assert isinstance(geometry, Geometry)
         weighted_geometry = WeightedGeometry(g=geometry, le=lagrangian)
         self.add_weighted_geometry(forward_map, weighted_geometry)
 
-    def add_dynamic_geometry(
-            self,
-            forward_map: DifferentialMap,
-            dynamic_map: DynamicDifferentialMap,
-            geometry_map: DifferentialMap,
-            lagrangian: Lagrangian,
-            geometry: Geometry,
-    ) -> None:
+    def add_dynamic_geometry(self,
+                             forward_map: DifferentialMap,
+                             dynamic_map: DynamicDifferentialMap,
+                             geometry_map: DifferentialMap,
+                             lagrangian: Lagrangian,
+                             geometry: Geometry) -> None:
         assert isinstance(forward_map, DifferentialMap)
         assert isinstance(geometry_map, DifferentialMap)
         assert isinstance(dynamic_map, DynamicDifferentialMap)
@@ -146,9 +142,7 @@ class ParameterizedFabricPlanner:
         pwg3 = pwg2.pull(forward_map)
         self._geometry += pwg3
 
-    def add_weighted_geometry(
-            self, forward_map: DifferentialMap, weighted_geometry: WeightedGeometry
-    ) -> None:
+    def add_weighted_geometry(self, forward_map: DifferentialMap, weighted_geometry: WeightedGeometry) -> None:
         assert isinstance(forward_map, DifferentialMap)
         assert isinstance(weighted_geometry, WeightedGeometry)
         pulled_geometry = weighted_geometry.pull(forward_map)
@@ -179,13 +173,11 @@ class ParameterizedFabricPlanner:
             leaves.append(self.leaves[leaf_name])
         return leaves
 
-    def add_forcing_geometry(
-            self,
-            forward_map: DifferentialMap,
-            lagrangian: Lagrangian,
-            geometry: Geometry,
-            prime_forcing_leaf: bool,
-    ) -> None:
+    def add_forcing_geometry(self,
+                             forward_map: DifferentialMap,
+                             lagrangian: Lagrangian,
+                             geometry: Geometry,
+                             prime_forcing_leaf: bool = False) -> None:
         assert isinstance(forward_map, DifferentialMap)
         assert isinstance(lagrangian, Lagrangian)
         assert isinstance(geometry, Geometry)
@@ -208,15 +200,13 @@ class ParameterizedFabricPlanner:
         self._forcing_term.concretize()
         self._forced_geometry.concretize(ref_sign=self._ref_sign)
 
-    def add_dynamic_forcing_geometry(
-            self,
-            forward_map: DifferentialMap,
-            dynamic_map: DifferentialMap,
-            lagrangian: Lagrangian,
-            geometry: Geometry,
-            target_velocity: ca.SX,
-            prime_forcing_leaf: bool,
-    ) -> None:
+    def add_dynamic_forcing_geometry(self,
+                                     forward_map: DifferentialMap,
+                                     dynamic_map: DifferentialMap,
+                                     lagrangian: Lagrangian,
+                                     geometry: Geometry,
+                                     target_velocity: ca.SX,
+                                     prime_forcing_leaf: bool = False) -> None:
         assert isinstance(forward_map, DifferentialMap)
         assert isinstance(dynamic_map, DynamicDifferentialMap)
         assert isinstance(lagrangian, Lagrangian)
@@ -272,15 +262,14 @@ class ParameterizedFabricPlanner:
         return self._fk.casadi(
             self._variables.position_variable(),
             link_name,
+            base_transform=self._fk._base_transform_ca,
             position_only=position_only)
 
-    def add_capsule_sphere_geometry(
-            self,
-            obstacle_name: str,
-            capsule_name: str,
-            tf_capsule_origin: ca.SX,
-            capsule_length: float
-    ) -> None:
+    def add_capsule_sphere_geometry(self,
+                                    obstacle_name: str,
+                                    capsule_name: str,
+                                    tf_capsule_origin: ca.SX,
+                                    capsule_length: float) -> None:
         tf_origin_center_0 = np.identity(4)
         tf_origin_center_0[2][3] = capsule_length / 2
         tf_center_0 = ca.mtimes(tf_capsule_origin, tf_origin_center_0)
@@ -298,13 +287,11 @@ class ParameterizedFabricPlanner:
         capsule_sphere_leaf.set_finsler_structure(self.config.collision_finsler)
         self.add_leaf(capsule_sphere_leaf)
 
-    def add_capsule_cuboid_geometry(
-            self,
-            obstacle_name: str,
-            capsule_name: str,
-            tf_capsule_origin: ca.SX,
-            capsule_length: float
-    ):
+    def add_capsule_cuboid_geometry(self,
+                                    obstacle_name: str,
+                                    capsule_name: str,
+                                    tf_capsule_origin: ca.SX,
+                                    capsule_length: float):
         tf_origin_center_0 = np.identity(4)
         tf_origin_center_0[2][3] = capsule_length / 2
         tf_center_0 = ca.mtimes(tf_capsule_origin, tf_origin_center_0)
@@ -322,12 +309,10 @@ class ParameterizedFabricPlanner:
         capsule_cuboid_leaf.set_finsler_structure(self.config.collision_finsler)
         self.add_leaf(capsule_cuboid_leaf)
 
-    def add_spherical_obstacle_geometry(
-            self,
-            obstacle_name: str,
-            collision_link_name: str,
-            forward_kinematics: ca.SX,
-    ) -> None:
+    def add_spherical_obstacle_geometry(self,
+                                        obstacle_name: str,
+                                        collision_link_name: str,
+                                        forward_kinematics: ca.SX) -> None:
         """
         Add a spherical obstacle geometry to the fabrics planner.
 
@@ -364,84 +349,61 @@ class ParameterizedFabricPlanner:
             forward_kinematics
         )
         """
-        geometry = ObstacleLeaf(
-            self._variables,
-            forward_kinematics,
-            obstacle_name,
-            collision_link_name,
-        )
+        geometry = ObstacleLeaf(self._variables,
+                                forward_kinematics,
+                                obstacle_name,
+                                collision_link_name)
         geometry.set_geometry(self.config.collision_geometry)
         geometry.set_finsler_structure(self.config.collision_finsler)
         self.add_leaf(geometry)
 
-    def add_dynamic_spherical_obstacle_geometry(
-            self,
-            obstacle_name: str,
-            collision_link_name: str,
-            forward_kinematics: ca.SX,
-            reference_parameters: dict,
-            dynamic_obstacle_dimension: int = 3,
-    ) -> None:
-        geometry = DynamicObstacleLeaf(
-            self._variables,
-            forward_kinematics[:dynamic_obstacle_dimension, 3],
-            obstacle_name,
-            collision_link_name,
-            reference_parameters=reference_parameters
-        )
+    def add_dynamic_spherical_obstacle_geometry(self,
+                                                obstacle_name: str,
+                                                collision_link_name: str,
+                                                forward_kinematics: ca.SX,
+                                                reference_parameters: dict,
+                                                dynamic_obstacle_dimension: int = 3) -> None:
+        geometry = DynamicObstacleLeaf(self._variables,
+                                       forward_kinematics[:dynamic_obstacle_dimension, 3],
+                                       obstacle_name,
+                                       collision_link_name,
+                                       reference_parameters=reference_parameters)
         geometry.set_geometry(self.config.collision_geometry)
         geometry.set_finsler_structure(self.config.collision_finsler)
         self.add_leaf(geometry)
 
-    def add_plane_constraint(
-            self,
-            constraint_name: str,
-            collision_link_name: str,
-            forward_kinematics: ca.SX,
-    ) -> None:
-
-        geometry = PlaneConstraintGeometryLeaf(
-            self._variables,
-            constraint_name,
-            collision_link_name,
-            forward_kinematics,
-        )
+    def add_plane_constraint(self,
+                             constraint_name: str,
+                             collision_link_name: str,
+                             forward_kinematics: ca.SX) -> None:
+        geometry = PlaneConstraintGeometryLeaf(self._variables,
+                                               constraint_name,
+                                               collision_link_name,
+                                               forward_kinematics)
         geometry.set_geometry(self.config.geometry_plane_constraint)
         geometry.set_finsler_structure(self.config.finsler_plane_constraint)
         self.add_leaf(geometry)
 
-    def add_cuboid_obstacle_geometry(
-            self,
-            obstacle_name: str,
-            collision_link_name: str,
-            forward_kinematics: ca.SX,
-    ) -> None:
-
-        geometry = SphereCuboidLeaf(
-            self._variables,
-            forward_kinematics,
-            obstacle_name,
-            collision_link_name,
-        )
+    def add_cuboid_obstacle_geometry(self,
+                                     obstacle_name: str,
+                                     collision_link_name: str,
+                                     forward_kinematics: ca.SX) -> None:
+        geometry = SphereCuboidLeaf(self._variables,
+                                    forward_kinematics,
+                                    obstacle_name,
+                                    collision_link_name)
         geometry.set_geometry(self.config.collision_geometry)
         geometry.set_finsler_structure(self.config.collision_finsler)
         self.add_leaf(geometry)
 
-    def add_esdf_geometry(
-            self,
-            collision_link_name: str,
-    ) -> None:
+    def add_esdf_geometry(self, collision_link_name: str) -> None:
         fk = self.get_forward_kinematics(collision_link_name)
         geometry = ESDFGeometryLeaf(self._variables, collision_link_name, fk)
         geometry.set_geometry(self.config.collision_geometry)
         geometry.set_finsler_structure(self.config.collision_finsler)
         self.add_leaf(geometry)
 
-    def add_spherical_self_collision_geometry(
-            self,
-            collision_link_1: str,
-            collision_link_2: str,
-    ) -> None:
+    def add_spherical_self_collision_geometry(self, collision_link_1: str, collision_link_2: str) -> None:
         fk_1 = self.get_forward_kinematics(collision_link_1)
         fk_2 = self.get_forward_kinematics(collision_link_2)
         fk = fk_2 - fk_1
@@ -455,11 +417,7 @@ class ParameterizedFabricPlanner:
         geometry.set_finsler_structure(self.config.self_collision_finsler)
         self.add_leaf(geometry)
 
-    def add_limit_geometry(
-            self,
-            joint_index: int,
-            limits: list,
-    ) -> None:
+    def add_limit_geometry(self, joint_index: int, limits: list) -> None:
         lower_limit_geometry = LimitLeaf(self._variables, joint_index, limits[0], 0)
         lower_limit_geometry.set_geometry(self.config.limit_geometry)
         lower_limit_geometry.set_finsler_structure(self.config.limit_finsler)
@@ -562,19 +520,17 @@ class ParameterizedFabricPlanner:
                     self.add_cuboid_obstacle_geometry(obstacle_name, link_name, fk)
             """
 
-    def set_components(
-            self,
-            collision_links: Optional[list] = None,
-            self_collision_pairs: Optional[dict] = None,
-            collision_links_esdf: Optional[list] = None,
-            goal: Optional[GoalComposition] = None,
-            limits: Optional[list] = None,
-            number_obstacles_sphere: int = 0,
-            number_obstacles_cuboid: int = 0,
-            number_dynamic_obstacles_sphere: int = 0,
-            number_plane_constraints: int = 0,
-            dynamic_obstacle_dimension: int = 3,
-    ):
+    def set_components(self,
+                       collision_links: Optional[list] = None,
+                       self_collision_pairs: Optional[dict] = None,
+                       collision_links_esdf: Optional[list] = None,
+                       goal: Optional[GoalComposition] = None,
+                       limits: Optional[list] = None,
+                       number_obstacles_sphere: int = 0,
+                       number_obstacles_cuboid: int = 0,
+                       number_dynamic_obstacles_sphere: int = 0,
+                       number_plane_constraints: int = 0,
+                       dynamic_obstacle_dimension: int = 3):
         collision_links = collision_links or []
         collision_links_esdf = collision_links_esdf or []
         self_collision_pairs = self_collision_pairs or {}
@@ -717,13 +673,13 @@ class ParameterizedFabricPlanner:
         elif self._config.forcing_type in ['simply_damped']:
             geometry = self._geometry._xddot - self._geometry._alpha * self._geometry._vars.velocity_variable()
             forcing = -ca.mtimes(
-                        self._geometry.Minv(),
-                        self._attractor_geometry.f()
-                    )
+                self._geometry.Minv(),
+                self._attractor_geometry.f()
+            )
             damping = -ca.mtimes(
-                        self._geometry.Minv(),
-                        self._damper._beta * self._geometry._vars.velocity_variable()
-                    )
+                self._geometry.Minv(),
+                self._damper._beta * self._geometry._vars.velocity_variable()
+            )
             xddot = geometry + forcing + damping
         elif self._config.forcing_type == 'execution-energy':
             logging.warn("No forcing term, using pure geoemtry with energization.")
@@ -789,6 +745,8 @@ class ParameterizedFabricPlanner:
         The variables passed are the joint states, and the goal position.
         The action is nullified if its magnitude is very large or very small.
         """
+        if "base_transform" not in kwargs:
+            kwargs["base_transform"] = np.eye(4)
         evaluations = self._funs.evaluate(**kwargs)
         action = evaluations[0].squeeze().cpu().numpy() if self._funs.is_batched else evaluations["action"]
         # Debugging
