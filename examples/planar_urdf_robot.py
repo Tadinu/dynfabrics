@@ -2,10 +2,10 @@ from copy import deepcopy
 import pdb
 import gymnasium as gym
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
-from dynfabrics.urdfenvs.urdf_common.helpers import add_shape as urdf_env_add_shape
-from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.common.urdf_env import RobotEnv
+from dynfabrics.envs.common.helpers import add_shape as urdf_env_add_shape
+from dynfabrics.envs.robots.generic import GenericReacher
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 import os
 
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
@@ -232,9 +232,9 @@ def initalize_environment(render=True):
     steps the simulation once.
     """
     robots = [
-        GenericUrdfReacher(urdf="planar_urdf_2_joints.urdf", mode="acc"),
+        GenericReacher(urdf="planar_urdf_2_joints.urdf", mode=ControlMode.acceleration),
     ]
-    env: UrdfEnv  = UrdfEnv(
+    env: RobotEnv = RobotEnv(
         dt=0.01, robots=robots, render=render
     ).unwrapped
     full_sensor = FullSensor(

@@ -7,11 +7,12 @@ from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
 from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.envs.common import MJ_GEOM_TYPES
+from dynfabrics.envs.common.generic_robot import GenericRobot
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 
-from mjmanip.robot.panda_nohand import PANDA_DYNFABRICS_XML_PATH
+PANDA_DYNFABRICS_XML_PATH = "./panda/xml/panda_palm_nohand_dynfabrics.xml"
 
 
 # from adam.casadi import KinDynComputations
@@ -26,7 +27,7 @@ def initalize_environment(render=True):
     """
 
     # xml_file = robot_model.get_xml_path()
-    robots = [GenericMujocoRobot(xml_file=PANDA_DYNFABRICS_XML_PATH)]
+    robots = [GenericRobot(desc_path=PANDA_DYNFABRICS_XML_PATH)]
     home_config = np.array([0, -1.57079, 0, 1.57079, -0.7853, 0.04, 0.04])
 
     # Sensors
@@ -118,8 +119,6 @@ def set_planner(env, goal: GoalComposition, obstacles, degrees_of_freedom: int =
     degrees_of_freedom: int
         Degrees of freedom of the robot (default = 7)
     """
-    joints_name_list = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6', 'joint7']
-    env.joint_ids = [env.robot_model.joint(name).id for name in joints_name_list]
     # kindyn = KinDynComputations(urdfstring=env.robot_model, joints_name_list=joints_name_list)
     kindyn = GenericXMLFk(PANDA_DYNFABRICS_XML_PATH,
                           root_link="link0", end_links=['attachment'])
@@ -157,8 +156,8 @@ def run_panda_trajectory_example(n_steps=5000, render=True, dynamic_fabric: bool
         if not dynamic_fabric:
             sub_goal_0_velocity *= 0
         action = planner.compute_action(
-            q=ob_robot["joint_state"]["position"],
-            qdot=ob_robot["joint_state"]["velocity"],
+            q=env.robot_qpos(),
+            qdot=env.robot_qvel(),
             base_transform=np.eye(4),
             x_ref_goal_0_leaf=sub_goal_0_position,
             xdot_ref_goal_0_leaf=sub_goal_0_velocity,

@@ -6,11 +6,11 @@ from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
 from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
+from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.envs.common import MJ_GEOM_TYPES
+from dynfabrics.envs.common.generic_robot import GenericRobot, ControlMode
 
-from mjmanip.mj_utils import mj_model_joints_qids, MJ_GEOM_TYPES
-from mjmanip.robot.panda_nohand import PANDA_DYNFABRICS_XML_PATH
+PANDA_DYNFABRICS_XML_PATH = "./panda/xml/panda_palm_nohand_dynfabrics.xml"
 
 
 def initialize_environment(render=True):
@@ -20,7 +20,7 @@ def initialize_environment(render=True):
     Adds obstacles and goal visualizaion to the environment based and
     steps the simulation once.
     """
-    robots = [GenericMujocoRobot(xml_file=PANDA_DYNFABRICS_XML_PATH)]
+    robots = [GenericRobot(desc_path=PANDA_DYNFABRICS_XML_PATH)]
     home_config = np.array([0, -1.57079, 0, 1.57079, -0.7853, 0.04, 0.04])
 
     # Definition of the obstacles
@@ -134,8 +134,6 @@ def set_planner(env, goal: GoalComposition, obstacles, dt: float):
     finsler_plane_constraint: str = (
         "1.0/(x**1) * xdot**2"
     )
-    env.joint_names = ['joint1', 'joint2', 'joint3', 'joint4', 'joint5', 'joint6', 'joint7']
-    env.joint_ids = [env.robot_model.joint(name).id for name in env.joint_names]
     # kindyn = KinDynComputations(urdfstring=env.robot_model, joints_name_list=joint_names)
     kindyn = GenericXMLFk(PANDA_DYNFABRICS_XML_PATH,
                           root_link="link0", end_links=['attachment'])
@@ -156,7 +154,7 @@ def set_planner(env, goal: GoalComposition, obstacles, dt: float):
         number_plane_constraints=1,
         limits=env.robot_model.jnt_range[env.joint_ids].tolist(),
     )
-    planner.concretize(mode="vel", time_step=dt)
+    planner.concretize(mode=ControlMode.velocity, time_step=dt)
     return planner
 
 
@@ -207,13 +205,10 @@ def run_panda_example(n_steps=10000, render=True):
     # trajectory_forward = forward_simulate(planner, q0, arguments, n_steps, env.dt)
     # trajectory_actual = np.zeros_like(trajectory_forward)
 
-    robot_qpos_ids = mj_model_joints_qids(env.scene_model, env.joint_names, is_qpos=True)
-    robot_qdof_ids = mj_model_joints_qids(env.scene_model, env.joint_names, is_qpos=False)
-
     for i in range(n_steps):
         # trajectory_actual[i] = q
-        action = planner.compute_action(q=env.scene_data.qpos[robot_qpos_ids],
-                                        qdot=env.scene_data.qvel[robot_qdof_ids],
+        action = planner.compute_action(q=env.robot_qpos(),
+                                        qdot=env.robot_qvel(),
                                         base_transform=np.eye(4),
                                         **arguments)
         ob, reward, terminated, truncated, info = env.step(action)

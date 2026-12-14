@@ -8,10 +8,10 @@ from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
 from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
-from dynfabrics.urdfenvs.sensors.mujoco.free_space_decomposition import \
+from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.envs.common.generic_robot import GenericRobot, ControlMode
+from dynfabrics.envs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.sensors.mujoco.free_space_decomposition import \
     FreeSpaceDecompositionSensorMujoco as FreeSpaceDecompositionSensor
 
 logging.basicConfig(level=logging.INFO)
@@ -21,7 +21,7 @@ NUMBER_OF_CONSTRAINTS = 1
 constraint_0 = np.array([0, 0, 1, 0.0])
 
 ROBOT_NDOF = 6
-CONTROL_MODE = 'vel'
+CONTROL_MODE = ControlMode.velocity
 
 MJCF_PATH = "./sphereRobot/sphere_robot.xml"
 
@@ -79,17 +79,7 @@ def initalize_environment(render: bool = True):
     render
         Boolean toggle to set rendering on (True) or off (False).
     """
-    # if os.path.exists(ROBOTTYPE):
-    #    shutil.rmtree(ROBOTTYPE)
-    # robot_model = RobotModel(ROBOTTYPE, ROBOTMODEL)
-    # robot_model.copy_model(os.path.join(os.path.dirname(os.path.abspath(__file__)), ROBOTTYPE))
-    # del robot_model
-    robots = [
-        GenericMujocoRobot(
-            xml_file=MJCF_PATH,
-            mode=CONTROL_MODE,
-        ),
-    ]
+    robots = [GenericRobot(desc_path=MJCF_PATH, mode=CONTROL_MODE)]
 
     # Set the initial position and velocity of the point mass.
     pos0 = np.array([-2.0, 0.5, 0.3, 0, 0, 0])
@@ -122,7 +112,7 @@ def initalize_environment(render: bool = True):
     return env, goal, obstacles
 
 
-def set_planner(goal: GoalComposition, dt: float):
+def set_planner(goal: GoalComposition, dt: float) -> ParameterizedFabricPlanner:
     """
     Initializes the fabric planner for the point robot.
 
@@ -179,6 +169,7 @@ def run_point_robot(n_steps=10000, render: bool = True):
     (env, goal, obstacles) = initalize_environment(render)
     # env.reconfigure_camera(5, 0, 270.1, [0, 0, 0])
     planner = set_planner(goal, env.dt)
+    # planner._funs._function.save('sphere_robot.casadi')
 
     action = np.zeros(ROBOT_NDOF)
     observation, *_ = env.step(action)
@@ -197,8 +188,8 @@ def run_point_robot(n_steps=10000, render: bool = True):
 
         arguments = dict(
             constraint_0=constraint_0,
-            q=robot["joint_state"]["position"],
-            qdot=robot["joint_state"]["velocity"],
+            q=env.robot_qpos(),
+            qdot=env.robot_qvel(),
             x_ref_goal_0_leaf=goal_pos(0),
             xdot_ref_goal_0_leaf=np.zeros(3),
             xddot_ref_goal_0_leaf=np.zeros(3),

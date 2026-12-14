@@ -2,20 +2,20 @@ import os
 import gymnasium as gym
 import numpy as np
 
-from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
-
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
-from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.forwardkinematics.xmlFks.generic_xml_fk import GenericXMLFk
+from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.envs.robots.generic import GenericReacher
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
 from dynfabrics.helpers.functions import get_rotation_matrix
+from examples.point_robot_fsd_mujoco import MJCF_PATH
 
 absolute_path = os.path.dirname(os.path.abspath(__file__))
-URDF_FILE = absolute_path + "/panda_vacuum_base.urdf"
+MJCF_PATH = absolute_path + "/panda_vacuum_base.xml"
 
 
 def initalize_environment(render=True):
@@ -25,12 +25,8 @@ def initalize_environment(render=True):
     Adds obstacles and goal visualizaion to the environment based and
     steps the simulation once.
     """
-    robots = [
-        GenericUrdfReacher(urdf=URDF_FILE, mode="acc"),
-    ]
-    env: UrdfEnv  = UrdfEnv(
-        dt=0.01, robots=robots, render=render
-    ).unwrapped
+    robots = [GenericReacher(desc_path=MJCF_PATH, mode=ControlMode.acceleration)]
+    env = GenericMujocoEnv(robots=robots, render=render, dt=0.01)
     full_sensor = FullSensor(
         goal_mask=["position", "weight"],
         obstacle_mask=['position', 'size'],
@@ -134,10 +130,8 @@ def set_planner(goal: GoalComposition, degrees_of_freedom: int = 8):
     #     attractor_potential=attractor_potential,
     #     damper=damper,
     # )
-    with open(URDF_FILE, "r", encoding="utf-8") as file:
-        urdf = file.read()
-    forward_kinematics = GenericURDFFk(
-        urdf,
+    forward_kinematics = GenericXMLFk(
+        MJCF_PATH,
         root_link="base_link",
         end_links=["vacuum1_link", "vacuum2_link", "vacuum_support_link"],
     )

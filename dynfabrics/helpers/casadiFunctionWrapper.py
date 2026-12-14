@@ -28,7 +28,7 @@ class CasadiFunctionWrapper:
         self._input_keys = []
         self._expression_keys = []
         self._expression_values = []
-        self._function = None
+        self._function: ca.Function = None
         self._batched_function = None
         self.create_functions()
 

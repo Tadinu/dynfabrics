@@ -5,12 +5,12 @@ import gymnasium as gym
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 from robotmodels.utils.robotmodel import RobotModel, LocalRobotModel
 
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
+from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.envs.common.generic_robot import GenericRobot
 
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
-from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.common.urdf_env import RobotEnv
+from dynfabrics.envs.robots.generic import GenericReacher
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 import os
 
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
@@ -130,7 +130,7 @@ def initalize_environment(render=True):
     absolute_path = os.path.dirname(os.path.abspath(__file__))
     xml_file = f"{absolute_path}/planar_2dof.xml"
     robots = [
-        GenericMujocoRobot(xml_file=xml_file, mode=CONTROL_MODE),
+        GenericRobot(desc_path=xml_file, mode=CONTROL_MODE),
     ]
     home_config = np.array([0, 0])
 

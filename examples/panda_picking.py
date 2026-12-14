@@ -4,9 +4,9 @@ from typing import List
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 from dynfabrics.mpscenes.obstacles.collision_obstacle import CollisionObstacle
 from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
-from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.common.urdf_env import RobotEnv
+from dynfabrics.envs.robots.generic import GenericReacher
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 import os
 import quaternionic
 
@@ -115,9 +115,9 @@ def initalize_environment(render=True):
     steps the simulation once.
     """
     robots = [
-        GenericUrdfReacher(urdf=URDF_FILE, mode="vel"),
+        GenericReacher(urdf=URDF_FILE, mode=ControlMode.velocity),
     ]
-    env: UrdfEnv  = UrdfEnv(
+    env: RobotEnv = RobotEnv(
         dt=0.01, robots=robots, render=render
     ).unwrapped
     full_sensor = FullSensor(
@@ -180,7 +180,7 @@ def set_planner(degrees_of_freedom: int = 7):
         number_dynamic_obstacles_sphere=len(collision_links),
         limits=panda_limits,
     )
-    planner.concretize(mode='vel', time_step=0.01)
+    planner.concretize(mode=ControlMode.velocity, time_step=0.01)
     return planner
 
 

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import casadi as ca
+from dynfabrics.envs.common.generic_robot import ControlMode
 from dynfabrics.forwardkinematics.fksCommon.fk import ForwardKinematics
 import numpy as np
 import logging
@@ -19,19 +20,17 @@ class NonHolonomicFabricPlannerConfig(FabricPlannerConfig):
         "ca.hcat([ca.vcat([sym('m_base_x'),0,0]), ca.vcat([0,sym('m_base_y'),0]), ca.vcat([0, 0, sym('m_rot')])])"
     )
     M_arm_energy: str = (
-        "sym('m_arm') * np.identity(x.size()[0] - 3)"
+        "sym('m_arm') * (np.identity(x.size()[0] - 3) if x.size()[0] > 3 else 1)"
     )
 
 
 class NonHolonomicParameterizedFabricPlanner(ParameterizedFabricPlanner):
-    def __init__(
-            self,
-            dof: int,
-            fk: ForwardKinematics,
-            facing_direction: str = '-y',
-            batch_size: int = 1,
-            **kwargs
-    ):
+    def __init__(self,
+                 dof: int,
+                 fk: ForwardKinematics,
+                 facing_direction: str = '-y',
+                 batch_size: int = 1,
+                 **kwargs):
         self.name = "holonomic_planner"
         self._batch_size = batch_size
         self.leaves = {}
@@ -83,7 +82,8 @@ class NonHolonomicParameterizedFabricPlanner(ParameterizedFabricPlanner):
         self._variables.add_parameters(new_parameters)
         M_base = ca.SX(np.identity(q.size()[0]))
         M_base[:3, :3] = M_base_energy
-        M_base[3:q.size()[0], 3:q.size()[0]] = M_arm_energy
+        if q.size()[0] > 3:
+            M_base[3:q.size()[0], 3:q.size()[0]] = M_arm_energy
         base_energy = 0.5 * ca.dot(qdot, ca.mtimes(M_base, qdot))
         base_geometry = Geometry(h=ca.SX(np.zeros(self._dof)), var=self.variables)
         base_lagrangian = Lagrangian(base_energy, var=self._variables)
@@ -93,8 +93,8 @@ class NonHolonomicParameterizedFabricPlanner(ParameterizedFabricPlanner):
         return CasadiFunctionWrapper("dynfabrics_extra_terms", self._variables,
                                      {"J_nh": self._J_nh, "f_extra": self._f_extra})
 
-    def concretize(self, mode='acc', time_step=None):
-        if mode == 'vel':
+    def concretize(self, mode=ControlMode.acceleration, time_step=None):
+        if mode == ControlMode.velocity:
             if not time_step:
                 raise Exception("No time step passed in velocity mode.")
         eps = 1e-6
@@ -128,10 +128,10 @@ class NonHolonomicParameterizedFabricPlanner(ParameterizedFabricPlanner):
             logging.error(e)
             self._geometry.concretize()
             xddot = self._geometry._xddot - self._geometry._alpha * self._geometry._vars.velocity_variable()
-        func_name = f"dynfabrics_{self.name}_{mode}"
-        if mode == 'acc':
+        func_name = f"dynfabrics_{self.name}_{mode.name}"
+        if mode == ControlMode.acceleration:
             self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": xddot},
                                                batch_size=self._batch_size)
-        elif mode == 'vel':
+        elif mode == ControlMode.velocity:
             self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": self._qudot + time_step * xddot},
                                                batch_size=self._batch_size)

@@ -7,14 +7,14 @@ import numpy as np
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 from robotmodels.utils.robotmodel import RobotModel, LocalRobotModel
 
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.envs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
 
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
-from generic_diffdrive_mujoco_robot import GenericDiffDriveMujocoRobot
+from dynfabrics.envs.robots.generic.generic_diff_drive_robot import GenericDiffDriveRobot
 
 logging.basicConfig(level=logging.ERROR)
 
@@ -45,10 +45,9 @@ def initalize_environment(render: bool = True):
     robot_model = LocalRobotModel(ROBOTTYPE, ROBOTMODEL)
     xml_file = robot_model.get_xml_path()
     robots = [
-        GenericDiffDriveMujocoRobot(
-            xml_file=xml_file,
-            urdf_file=urdf_file,
-            mode="acc",
+        GenericDiffDriveRobot(
+            desc_path=xml_file,
+            mode=ControlMode.acceleration,
             actuated_wheels=["wheel_right_joint", "wheel_left_joint"],
             castor_wheels=[
                 "caster_front_right_2_joint",

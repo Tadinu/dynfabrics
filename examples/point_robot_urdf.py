@@ -6,21 +6,21 @@ import logging
 
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
-from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.common.urdf_env import RobotEnv
+from dynfabrics.envs.robots.generic import GenericReacher
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
 
-
 # Fabrics example for a 3D point mass robot. The fabrics planner uses a 2D point
 # mass to compute actions for a simulated 3D point mass.
 #
 # todo: tune behavior.
 DT = 0.01
+
 
 def initalize_environment(render: bool, enforce_real_time: bool):
     """
@@ -36,7 +36,7 @@ def initalize_environment(render: bool, enforce_real_time: bool):
     """
     '''
     robots = [
-        GenericUrdfReacher(urdf="pointRobot.urdf", mode="vel"),
+        GenericReacher(urdf="pointRobot.urdf", mode=ControlMode.velocity),
     ]
     env: UrdfEnv  = UrdfEnv(
         dt=0.01, robots=robots, render=render
@@ -53,23 +53,23 @@ def initalize_environment(render: bool, enforce_real_time: bool):
         logging.warning("Change the values in the created model folder and run again.")
         sys.exit()
 
-    robots  = [
-        GenericMujocoRobot(xml_file=xml_file, mode="vel"),
+    robots = [
+        GenericRobot(desc_path=xml_file, mode=ControlMode.velocity),
     ]
     full_sensor = FullSensor(
         goal_mask=["position", "weight"],
         obstacle_mask=["position", "size"],
         variance=0.0,
-            physics_engine_name='mujoco',
+        physics_engine_name='mujoco',
     )
     static_obst_dict = {
         "type": "sphere",
-            "geometry": {"position": [2.0, 0.8, 0.0], "radius": 1.0},
+        "geometry": {"position": [2.0, 0.8, 0.0], "radius": 1.0},
     }
     obst1 = SphereObstacle(name="staticObst1", content_dict=static_obst_dict)
     goal_dict = {
         "subgoal0": {
-                "weight": 0.25,
+            "weight": 0.25,
             "is_primary_goal": True,
             "indices": [0, 1],
             "parent_link": 'world',
@@ -80,16 +80,16 @@ def initalize_environment(render: bool, enforce_real_time: bool):
         }
     }
     augmented_goal_dict = {
-            "subgoal0": {
-                "weight": 0.25,
-                "is_primary_goal": True,
-                "indices": [0, 1, 2],
-                "parent_link" : 'world',
-                "child_link" : 'base_link',
-                "desired_position": [3.5, 0.5, 0.0],
-                "epsilon" : 0.1,
-                "type": "staticSubGoal"
-            }
+        "subgoal0": {
+            "weight": 0.25,
+            "is_primary_goal": True,
+            "indices": [0, 1, 2],
+            "parent_link": 'world',
+            "child_link": 'base_link',
+            "desired_position": [3.5, 0.5, 0.0],
+            "epsilon": 0.1,
+            "type": "staticSubGoal"
+        }
     }
     goal = GoalComposition(name="goal", content_dict=goal_dict)
     augmented_goal = GoalComposition(name='goal_aug', content_dict=augmented_goal_dict)
@@ -104,7 +104,7 @@ def initalize_environment(render: bool, enforce_real_time: bool):
         render=render,
         enforce_real_time=enforce_real_time,
         n_sub_steps=1,
-        dt = DT,
+        dt=DT,
     ).unwrapped
 
     # Set the initial position and velocity of the point mass.
@@ -156,7 +156,7 @@ def set_planner(goal: GoalComposition):
     collision_geometry = "-100/(1+ca.exp(3 * x - 1.5)) * (1 - ca.heaviside(xdot)) * xdot ** 2"
     collision_geometry = "-100/(1+ca.exp(3 * x - 1.5)) * xdot ** 2"
     collision_finsler = "100/(1+ca.exp(3 * x - 1.5)) * (1 - ca.heaviside(xdot)) * xdot ** 2"
-    #collision_finsler = "100/(1+ca.exp(2 * x - 3)) * xdot ** 2"
+    # collision_finsler = "100/(1+ca.exp(2 * x - 3)) * xdot ** 2"
 
     attractor_potential: str = "1.5 * ca.dot(x, ca.mtimes(np.identity(2), x))"
     attractor_metric: str = "ca.SX(np.identity(x.size()[0]))"
@@ -167,8 +167,8 @@ def set_planner(goal: GoalComposition):
         collision_finsler=collision_finsler,
         attractor_potential=attractor_potential,
         attractor_metric=attractor_metric,
-        forcing_type = "simply_damped",
-        damper_beta = "3.5",
+        forcing_type="simply_damped",
+        damper_beta="3.5",
     )
     collision_links = ["base_link"]
     # The planner hides all the logic behind the function set_components.
@@ -177,7 +177,7 @@ def set_planner(goal: GoalComposition):
         goal=goal,
         number_obstacles_sphere=1,
     )
-    planner.concretize(mode='vel', time_step=DT)
+    planner.concretize(mode=ControlMode.velocity, time_step=DT)
     return planner
 
 
@@ -202,12 +202,12 @@ def run_point_robot_urdf(T=100, render=True, enforce_real_time=True):
 
     vels = []
     times = []
-    n_steps = int(T/DT)
+    n_steps = int(T / DT)
 
     for _ in tqdm(range(n_steps)):
         # Calculate action with the fabric planner, slice the states to drop Z-axis [3] information.
         ob_robot = ob['robot_0']
-        qdot=ob_robot["joint_state"]["velocity"]
+        qdot = ob_robot["joint_state"]["velocity"]
         vel = np.linalg.norm(qdot)
         vels.append(vel)
         times.append(env.t)

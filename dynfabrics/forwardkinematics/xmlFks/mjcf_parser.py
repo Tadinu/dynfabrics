@@ -21,7 +21,7 @@ import mujoco as mj
 WORLD = "world"
 casadiOrNumpy = Union[ca.SX, np.ndarray]
 
-_JOINT_TYPES = {
+JOINT_TYPES = {
     int(mj.mjtJoint.mjJNT_FREE): "free",
     int(mj.mjtJoint.mjJNT_BALL): "ball",
     int(mj.mjtJoint.mjJNT_SLIDE): "slide",
@@ -185,7 +185,7 @@ class MJCFparser(object):
             first, num = m.body_jntadr[b], m.body_jntnum[b]
             for j in range(first, first + num) if num > 0 else []:
                 body.joints.append(Joint(name=self._name(obj.mjOBJ_JOINT, j, "joint"),
-                                         type=_JOINT_TYPES[int(m.jnt_type[j])],
+                                         type=JOINT_TYPES[int(m.jnt_type[j])],
                                          axis=m.jnt_axis[j].copy(),
                                          pos=m.jnt_pos[j].copy(), body=body_names[b],
                                          ref=float(m.qpos0[m.jnt_qposadr[j]])
@@ -248,10 +248,8 @@ class MJCFparser(object):
             for j in body.joints:
                 if j.name not in self._active_joints:
                     continue
-                if j.type not in self.actuated_types:
-                    raise NotImplementedError(
-                        f"Joint {j.name} of type '{j.type}' is not supported (only hinge and slide).")
-                self._actuated_joints.append(j.name)
+                if j.type in self.actuated_types:
+                    self._actuated_joints.append(j.name)
 
     def extract_degrees_of_freedom(self) -> None:
         self._degrees_of_freedom = len(self._actuated_joints)
@@ -337,7 +335,8 @@ class MJCFparser(object):
             body = self._bodies[name]
             T_fk = ca.mtimes(T_fk, self._body_frame(body, symbolic_parameters))
             for joint in body.joints:
-                T_fk = ca.mtimes(T_fk, self._joint_frame(joint, q[self._joint_map[joint.name]]))
+                if joint.type in self.actuated_types:
+                    T_fk = ca.mtimes(T_fk, self._joint_frame(joint, q[self._joint_map[joint.name]]))
         return ca.mtimes(T_fk, self._frames[link][1])
 
     @staticmethod

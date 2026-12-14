@@ -8,10 +8,10 @@ from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
 from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
-from dynfabrics.urdfenvs.sensors.mujoco.free_space_decomposition import \
+from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.envs.common.generic_robot import GenericRobot, ControlMode
+from dynfabrics.envs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.sensors.mujoco.free_space_decomposition import \
     FreeSpaceDecompositionSensorMujoco as FreeSpaceDecompositionSensor
 
 logging.basicConfig(level=logging.INFO)
@@ -22,7 +22,7 @@ constraint_0 = np.array([0, 0, 1, 0.0])
 
 ROBOTTYPE = 'pointRobot'
 ROBOTMODEL = 'pointRobot'
-CONTROL_MODE = 'vel'
+CONTROL_MODE = ControlMode.velocity
 
 MJCF_PATH = "./pointRobot/xml/pointRobot.xml"
 
@@ -86,8 +86,8 @@ def initalize_environment(render: bool = True):
     # robot_model.copy_model(os.path.join(os.path.dirname(os.path.abspath(__file__)), ROBOTTYPE))
     # del robot_model
     robots = [
-        GenericMujocoRobot(
-            xml_file=MJCF_PATH,
+        GenericRobot(
+            desc_path=MJCF_PATH,
             mode=CONTROL_MODE
         ),
     ]
@@ -200,8 +200,8 @@ def run_point_robot(n_steps=10000, render: bool = True):
 
         arguments = dict(
             constraint_0=constraint_0,
-            q=robot["joint_state"]["position"],
-            qdot=robot["joint_state"]["velocity"],
+            q=env.robot_qpos(),
+            qdot=env.robot_qvel(),
             x_ref_goal_0_leaf=goal_pos(0)[:2],
             xdot_ref_goal_0_leaf=np.zeros(2),
             xddot_ref_goal_0_leaf=np.zeros(2),

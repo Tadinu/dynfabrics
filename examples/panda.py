@@ -9,10 +9,10 @@ from robotmodels.utils.robotmodel import RobotModel, LocalRobotModel
 
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.envs.common.generic_robot import GenericRobot, ControlMode
+from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
 
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
@@ -51,7 +51,7 @@ def initalize_environment(render=True):
 
     xml_file = robot_model.get_xml_path()
     robots = [
-        GenericMujocoRobot(xml_file=xml_file, mode="vel"),
+        GenericRobot(desc_path=xml_file, mode=ControlMode.velocity),
     ]
     # Definition of the obstacle.
     static_obst_dict = {
@@ -113,7 +113,7 @@ def set_planner(degrees_of_freedom: int = 7):
     )
     planner.load_fabrics_configuration(CONFIG_FABRICS)
     planner.load_problem_configuration(CONFIG_PROBLEM)
-    planner.concretize(mode='vel', time_step=0.05)
+    planner.concretize(mode=ControlMode.velocity, time_step=0.05)
     return planner
 
 

@@ -26,6 +26,7 @@ from dynfabrics.diffGeometry.energized_geometry import WeightedGeometry
 from dynfabrics.diffGeometry.energy import Lagrangian
 from dynfabrics.diffGeometry.geometry import Geometry
 from dynfabrics.diffGeometry.speedControl import Damper
+from dynfabrics.envs.common.generic_robot import ControlMode
 from dynfabrics.forwardkinematics import LinkDescriptionNotFoundError
 from dynfabrics.forwardkinematics.fksCommon.fk import ForwardKinematics
 from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper
@@ -68,6 +69,7 @@ def compute_rotation_matrix(angles) -> np.ndarray:
 
 class ParameterizedFabricPlanner:
     name: str
+    _mode: ControlMode
     _fk: ForwardKinematics
     _dof: int
     _config: FabricPlannerConfig
@@ -75,9 +77,11 @@ class ParameterizedFabricPlanner:
     leaves: Dict[str, Leaf]
     _ref_sign: int
     batch_size: int
+    _funs: CasadiFunctionWrapper
 
     def __init__(self, dof: int, fk: ForwardKinematics, batch_size: int = 1, **kwargs):
         self.name = "param_planner"
+        self._mode = ControlMode.acceleration
         self._dof = dof
         self._config = FabricPlannerConfig(**kwargs)
         self._fk = fk
@@ -87,6 +91,7 @@ class ParameterizedFabricPlanner:
         self._target_velocity = np.zeros(self._geometry.x().size()[0])
         self._ref_sign = 1
         self.leaves = {}
+        self._funs: CasadiFunctionWrapper = None
 
     """ INITIALIZING """
 
@@ -641,7 +646,7 @@ class ParameterizedFabricPlanner:
         for j, sub_goal in enumerate(goal.sub_goals()):
             fk_sub_goal = self.get_differential_map(j, sub_goal)
             if is_sparse(fk_sub_goal):
-                raise ExpressionSparseError()
+                fk_sub_goal = ca.project(fk_sub_goal, fk_sub_goal.sparsity())
             if True:
                 # Agnostically, all goals should be deemed dynamic
                 attractor_class = GenericDynamicAttractor
@@ -652,9 +657,9 @@ class ParameterizedFabricPlanner:
             attractor.set_metric(self.config.attractor_metric)
             self.add_leaf(attractor, prime_leaf=sub_goal.is_primary_goal())
 
-    def concretize(self, mode='acc', time_step=None):
+    def concretize(self, mode: ControlMode = ControlMode.acceleration, time_step=None):
         self._mode = mode
-        if mode == 'vel':
+        if mode == ControlMode.velocity:
             if not time_step:
                 raise Exception("No time step passed in velocity mode.")
         self._geometry.concretize()
@@ -696,10 +701,10 @@ class ParameterizedFabricPlanner:
         else:
             raise Exception(f"Unknown forcing type {self._config.forcing_type}.")
 
-        func_name = f"dynfabrics_{self.name}_{mode}"
-        if mode == 'acc':
+        func_name = f"dynfabrics_{self.name}_{mode.name}"
+        if mode == ControlMode.acceleration:
             self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": xddot}, self._batch_size)
-        elif mode == 'vel':
+        elif mode == ControlMode.velocity:
             action = self._geometry.xdot() + time_step * xddot
             self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": action}, self._batch_size)
 

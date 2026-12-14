@@ -6,30 +6,26 @@ import gymnasium as gym
 import numpy as np
 from typing_extensions import List
 
-from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
-from robotmodels.utils.robotmodel import RobotModel, LocalRobotModel
-
-from dynfabrics.urdfenvs.robots.generic_urdf.generic_diff_drive_robot import GenericDiffDriveRobot
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
-from dynfabrics.urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
-
-from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
+import mujoco as mj
+from dynfabrics.forwardkinematics.xmlFks.generic_xml_fk import GenericXMLFk
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
+from dynfabrics.mpscenes.goals.sub_goal import SubGoalType
+from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
+from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
+from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
+from dynfabrics.envs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
+from dynfabrics.envs.common.generic_robot import GenericRobot, ControlMode
 
 from dynfabrics.planner.non_holonomic_parameterized_planner import NonHolonomicParameterizedFabricPlanner
-from generic_diffdrive_mujoco_robot import GenericDiffDriveMujocoRobot
+from dynfabrics.envs.robots.generic.generic_diff_drive_robot import GenericDiffDriveRobot
 
 logging.basicConfig(level=logging.INFO)
 """
 Fabrics example for the boxer robot.
 """
 
-ROBOTTYPE = 'boxer'
-ROBOTMODEL = 'boxer'
-
-boxer_model = RobotModel(ROBOTMODEL)
-urdf_file = boxer_model.get_urdf_path()
+xml_file = "./boxer/xml/boxer.xml"
 
 
 def initalize_environment(render: bool = True):
@@ -44,20 +40,10 @@ def initalize_environment(render: bool = True):
     render
         Boolean toggle to set rendering on (True) or off (False).
     """
-    # if os.path.exists(ROBOTTYPE):
-    # shutil.rmtree(ROBOTTYPE)
-    # robot_model = RobotModel(ROBOTTYPE, ROBOTMODEL)
-    # robot_model.copy_model(os.path.join(os.path.dirname(os.path.abspath(__file__)), ROBOTTYPE))
-    # del robot_model
-
-    robot_model = LocalRobotModel(ROBOTTYPE, ROBOTMODEL)
-
-    xml_file = robot_model.get_xml_path()
     robots = [
-        GenericDiffDriveMujocoRobot(
-            xml_file=xml_file,
-            urdf_file=urdf_file,
-            mode="acc",
+        GenericDiffDriveRobot(
+            desc_path=xml_file,
+            mode=ControlMode.velocity,
             actuated_wheels=["wheel_right_joint", "wheel_left_joint"],
             castor_wheels=["rotacastor_right_joint", "rotacastor_left_joint"],
             wheel_radius=0.08,
@@ -88,9 +74,9 @@ def initalize_environment(render: bool = True):
             "weight": 1.0,
             "is_primary_goal": True,
             "indices": [0, 1],
-            "parent_link": 'origin',
-            "child_link": 'ee_link',
-            "desired_position": [0.0, -6.0],
+            "parent_link": 'world',
+            "child_link": 'chassis_link',
+            "desired_pose": [0.0, -6.0, 0.0, 1, 0, 0, 0],
             "epsilon": 0.1,
             "type": SubGoalType.STATIC
         }
@@ -99,8 +85,9 @@ def initalize_environment(render: bool = True):
     env = GenericMujocoEnv(robots=robots, obstacles=obstacles, goals=goal.sub_goals()[0:1],
                            sensors=[full_sensor],
                            render=render)
-    pos0 = np.array([-0.0, 0.0, 0.0, 0.0])
-    vel0 = np.array([1.0, 0.0, 0.0, 0.0])
+    pos0 = np.zeros(env.scene_model.nq)
+    vel0 = np.zeros(env.scene_model.nv)
+    vel0[0] = 1.0
     env.reset(pos=pos0, vel=vel0)
     return env, goal
 
@@ -124,12 +111,10 @@ def set_planner(goal: GoalComposition, dt: float):
     # Optional reconfiguration of the planner with collision_geometry/finsler, remove for defaults.
     collision_geometry = "-2.0 / (x ** 2) * xdot ** 2"
     collision_finsler = "1.0/(x**2) * (1 - ca.heaviside(xdot))* xdot**2"
-    with open(urdf_file, "r", encoding="utf-8") as file:
-        urdf = file.read()
-    forward_kinematics = GenericURDFFk(
-        urdf,
-        root_link="base_link",
-        end_links=["ee_link"],
+    forward_kinematics = GenericXMLFk(
+        xml_file,
+        root_link="world",
+        end_links=["chassis_link"],
         base_type="diffdrive",
     )
     planner = NonHolonomicParameterizedFabricPlanner(
@@ -139,7 +124,7 @@ def set_planner(goal: GoalComposition, dt: float):
         collision_finsler=collision_finsler,
         l_offset="0.1/ca.norm_2(xdot)",
     )
-    collision_links = ["ee_link"]
+    collision_links = ["chassis_link"]
     self_collision_links = {}
     # The planner hides all the logic behind the function set_components.
     planner.set_components(
@@ -164,35 +149,45 @@ def run_boxer_example(n_steps=10000, render=True):
     """
     (env, goal) = initalize_environment(render)
     planner = set_planner(goal, env.dt)
-    action = np.zeros(4)
-    ob, *_ = env.step(action)
+    observation, *_ = env.step(np.zeros(2))
     # env.reconfigure_camera(3.000001907348633, -90.00001525878906, -94.20011138916016, (0.15715950727462769, -2.938774585723877, -0.02000000700354576))
 
+    robot_base = env.scene_data.body('chassis_link')
     for _ in range(n_steps):
-        ob_robot = ob['robot_0']
-        qudot = np.array([
-            ob_robot['joint_state']['velocity'][0],
-            ob_robot['joint_state']['velocity'][1],
-            ob_robot['joint_state']['velocity'][2]
-        ])
+        robot = observation['robot_0']
+        full_sensor = robot['FullSensor']
+        goals = full_sensor['goals']
+        goal_pos = lambda i: goals[i]['position']
+
+        from scipy.spatial.transform import Rotation
+        euler = Rotation.from_matrix(robot_base.xmat.reshape(3, 3)).as_euler("xyz", degrees=False)
+        robot_x, robot_y = robot_base.xpos[0], robot_base.xpos[1]
+        robot_theta = euler[2]
+
+        robot_vel = np.zeros(6, dtype=np.float64)
+        mj.mj_objectVelocity(env.scene_model, env.scene_data, mj.mjtObj.mjOBJ_BODY,
+                             robot_base.id, robot_vel, flg_local=0)
+        robot_thetadot = robot_vel[2]
+        robot_xdot, robot_ydot = robot_vel[3], robot_vel[4]
         arguments = dict(
-            q=ob_robot["joint_state"]["position"][0:3],
-            qdot=ob_robot["joint_state"]["velocity"][0:3],
-            qudot=qudot[0:2],
-            x_goal_0=ob_robot['FullSensor']['goals'][0]['position'][0:2],
-            weight_goal_0=ob_robot['FullSensor']['goals'][0]['weight'],
+            q=[robot_x, robot_y, robot_theta],
+            qdot=[robot_xdot, robot_ydot, robot_thetadot],
+            qudot=[robot_ydot, robot_thetadot],
+            x_ref_goal_0_leaf=goal_pos(0)[:2],
+            xdot_ref_goal_0_leaf=np.zeros(2),
+            xddot_ref_goal_0_leaf=np.zeros(2),
+            weight_goal_0=robot['FullSensor']['goals'][0]['weight'],
             m_rot=0.2,
             m_base_x=1.5,
             m_base_y=1.5,
             m_arm=1.0,
-            x_obst_0=ob_robot['FullSensor']['obstacles'][0]['position'],
-            radius_obst_0=ob_robot['FullSensor']['obstacles'][0]['size'],
-            radius_body_ee_link=0.5,
+            x_obst_0=robot['FullSensor']['obstacles'][0]['position'],
+            radius_obst_0=robot['FullSensor']['obstacles'][0]['size'],
+            radius_body_chassis_link=0.5,
         )
         action = planner.compute_action(**arguments)
-        action = np.append(action, 0.1)
-        action = np.append(action, 0.1)
-        ob, *_, = env.step(action)
+        print(action)
+        observation, *_, = env.step(action)
     env.close()
     return {}
 

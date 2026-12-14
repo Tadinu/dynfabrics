@@ -7,7 +7,7 @@ from forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 
 from robotmodels.utils.robotmodel import RobotModel
 from urdfenvs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
-from urdfenvs.generic_mujoco.generic_mujoco_robot import GenericMujocoRobot
+from urdfenvs.generic_mujoco.generic_mujoco_robot import GenericRobot
 from urdfenvs.sensors.full_sensor import FullSensor
 
 from mpscenes.obstacles.sphere_obstacle import SphereObstacle
@@ -21,6 +21,7 @@ from fabrics.planner.parameterized_planner import ParameterizedFabricPlanner
 # todo: tune behavior.
 
 DT = 0.01
+
 
 def initalize_environment(render):
     """
@@ -36,7 +37,7 @@ def initalize_environment(render):
     """
     '''
     robots = [
-        GenericUrdfReacher(urdf="pointRobot.urdf", mode="vel"),
+        GenericReacher(urdf="pointRobot.urdf", mode=ControlMode.velocity),
     ]
     env: UrdfEnv  = UrdfEnv(
         dt=0.01, robots=robots, render=render
@@ -44,43 +45,43 @@ def initalize_environment(render):
     '''
     robot_model = RobotModel('pointRobot', 'pointRobot')
     xml_file = robot_model.get_xml_path()
-    robots  = [
-        GenericMujocoRobot(xml_file=xml_file, mode="vel"),
+    robots = [
+        GenericRobot(desc_path=xml_file, mode=ControlMode.velocity),
     ]
     full_sensor = FullSensor(
-            goal_mask=["position", "weight"],
-            obstacle_mask=["position", "size"],
-            variance=0.0,
-            physics_engine_name='mujoco',
+        goal_mask=["position", "weight"],
+        obstacle_mask=["position", "size"],
+        variance=0.0,
+        physics_engine_name='mujoco',
     )
     static_obst_dict = {
-            "type": "sphere",
-            "geometry": {"position": [2.0, 0.0, 0.0], "radius": 1.0},
+        "type": "sphere",
+        "geometry": {"position": [2.0, 0.0, 0.0], "radius": 1.0},
     }
     obst1 = SphereObstacle(name="staticObst1", content_dict=static_obst_dict)
     goal_dict = {
-            "subgoal0": {
-                "weight": 2.5,
-                "is_primary_goal": True,
-                "indices": [0, 1],
-                "parent_link" : 'world',
-                "child_link" : 'base_link',
-                "desired_position": [3.5, 0.5],
-                "epsilon" : 0.1,
-                "type": "staticSubGoal"
-            }
+        "subgoal0": {
+            "weight": 2.5,
+            "is_primary_goal": True,
+            "indices": [0, 1],
+            "parent_link": 'world',
+            "child_link": 'base_link',
+            "desired_position": [3.5, 0.5],
+            "epsilon": 0.1,
+            "type": "staticSubGoal"
+        }
     }
     augmented_goal_dict = {
-            "subgoal0": {
-                "weight": 2.5,
-                "is_primary_goal": True,
-                "indices": [0, 1, 2],
-                "parent_link" : 'world',
-                "child_link" : 'base_link',
-                "desired_position": [3.5, 0.5, 0.0],
-                "epsilon" : 0.1,
-                "type": "staticSubGoal"
-            }
+        "subgoal0": {
+            "weight": 2.5,
+            "is_primary_goal": True,
+            "indices": [0, 1, 2],
+            "parent_link": 'world',
+            "child_link": 'base_link',
+            "desired_position": [3.5, 0.5, 0.0],
+            "epsilon": 0.1,
+            "type": "staticSubGoal"
+        }
     }
     goal = GoalComposition(name="goal", content_dict=goal_dict)
     augmented_goal = GoalComposition(name='goal_aug', content_dict=augmented_goal_dict)
@@ -147,7 +148,7 @@ def set_planner(goal: GoalComposition):
         goal=goal,
         number_obstacles=1,
     )
-    planner.concretize(mode='vel', time_step=DT)
+    planner.concretize(mode=ControlMode.velocity, time_step=DT)
     return planner
 
 
@@ -174,22 +175,22 @@ def run_point_robot_urdf(n_steps=10000, render=False, enforce_real_time=True):
         t0 = time.perf_counter()
         # Calculate action with the fabric planner, slice the states to drop Z-axis [3] information.
         ob_robot = ob['robot_0']
-        pos_obs = ob_robot['FullSensor']['obstacles'][0]['position'] #[-1.5, 0.5, 0.] #
+        pos_obs = ob_robot['FullSensor']['obstacles'][0]['position']  # [-1.5, 0.5, 0.] #
         action = planner.compute_action(
             q=ob_robot["joint_state"]["position"],
             qdot=ob_robot["joint_state"]["velocity"],
             x_goal_0=ob_robot['FullSensor']['goals'][0]['position'][0:2],
             weight_goal_0=ob_robot['FullSensor']['goals'][0]['weight'],
             x_obst_0=pos_obs,
-            radius_obst_0=1., #ob_robot['FullSensor']['obstacles'][0]['size'],
+            radius_obst_0=1.,  # ob_robot['FullSensor']['obstacles'][0]['size'],
             radius_body_base_link=np.array([0.2])
         )
         t1 = time.perf_counter()
         ob, *_, = env.step(action)
         print("action: ", action)
         t2 = time.perf_counter()
-        #print(f"Time step was actually {t2-t0}")
-        #print(f"Time for compute was {t1-t0}")
+        # print(f"Time step was actually {t2-t0}")
+        # print(f"Time for compute was {t1-t0}")
         distance = np.linalg.norm(ob_robot["joint_state"]["position"][0:2] - pos_obs[0:2]) - 1.0 - 0.2
         print("distance=", distance)
         if distance < 0.:
@@ -197,6 +198,7 @@ def run_point_robot_urdf(n_steps=10000, render=False, enforce_real_time=True):
         # print(f"Time for render was {t2-t1}")
     env.close()
     return {}
+
 
 if __name__ == "__main__":
     res = run_point_robot_urdf(n_steps=2000, render=True)

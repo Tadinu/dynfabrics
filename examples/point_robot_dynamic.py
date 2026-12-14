@@ -1,12 +1,13 @@
 import os
 import gymnasium as gym
 import numpy as np
+from dynfabrics.envs.common.generic_robot import ControlMode
 
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
-from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.common.urdf_env import RobotEnv
+from dynfabrics.envs.robots.generic import GenericReacher
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 from dynfabrics.mpscenes.obstacles.dynamic_sphere_obstacle import DynamicSphereObstacle
@@ -32,9 +33,9 @@ def initalize_environment(render):
         Boolean toggle to set rendering on (True) or off (False).
     """
     robots = [
-        GenericUrdfReacher(urdf="pointRobot.urdf", mode="acc"),
+        GenericReacher(urdf="pointRobot.urdf", mode=ControlMode.acceleration),
     ]
-    env: UrdfEnv  = UrdfEnv(
+    env: RobotEnv = RobotEnv(
         dt=0.01, robots=robots, render=render
     ).unwrapped
     # Set the initial position and velocity of the point mass.
@@ -120,7 +121,7 @@ def set_planner(goal: GoalComposition):
         number_dynamic_obstacles_sphere=2,
         dynamic_obstacle_dimension=2,
     )
-    planner.concretize(mode='acc', time_step=0.01)
+    planner.concretize(mode=ControlMode.acceleration, time_step=0.01)
     return planner
 
 

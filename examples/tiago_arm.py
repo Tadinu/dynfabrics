@@ -6,9 +6,9 @@ import numpy as np
 
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 
-from dynfabrics.urdfenvs.robots.generic_urdf.generic_diff_drive_robot import GenericDiffDriveRobot
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
+from dynfabrics.envs.robots.generic.generic_diff_drive_robot import GenericDiffDriveRobot
+from dynfabrics.envs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.common.urdf_env import RobotEnv
 
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
@@ -31,8 +31,8 @@ def initalize_environment(render=True):
     """
     robots = [
         GenericDiffDriveRobot(
-            urdf="tiago.urdf",
-            mode="acc",
+            desc_path="tiago.urdf",
+            mode=ControlMode.acceleration,
             actuated_wheels=["wheel_right_joint", "wheel_left_joint"],
             castor_wheels=[
                 "caster_front_right_2_joint",
@@ -49,7 +49,7 @@ def initalize_environment(render=True):
             spawn_offset=np.array([-0.1764081, 0.0, 0.1]),
         ),
     ]
-    env: UrdfEnv  = UrdfEnv(
+    env: RobotEnv = RobotEnv(
         dt=0.01, robots=robots, render=render
     ).unwrapped
     full_sensor = FullSensor(

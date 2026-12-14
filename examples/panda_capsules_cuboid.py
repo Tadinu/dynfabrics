@@ -5,9 +5,9 @@ import quaternionic
 
 from dynfabrics.forwardkinematics import GenericURDFFk
 
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
-from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.common.urdf_env import RobotEnv
+from dynfabrics.envs.robots.generic import GenericReacher
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
@@ -54,9 +54,9 @@ def initalize_environment(render=True, obstacle_resolution=8):
     steps the simulation once.
     """
     robots = [
-        GenericUrdfReacher(urdf=URDF_FILE, mode="acc"),
+        GenericReacher(urdf=URDF_FILE, mode=ControlMode.acceleration),
     ]
-    env: UrdfEnv  = UrdfEnv(
+    env: RobotEnv = RobotEnv(
         dt=0.01, robots=robots, render=render
     ).unwrapped
     full_sensor = FullSensor(

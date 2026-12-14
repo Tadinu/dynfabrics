@@ -4,9 +4,9 @@ import numpy as np
 
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
-from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.common.urdf_env import RobotEnv
+from dynfabrics.envs.robots.generic import GenericReacher
+from dynfabrics.envs.sensors.full_sensor import FullSensor
 
 from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
@@ -30,9 +30,9 @@ def initalize_environment(render):
         Boolean toggle to set rendering on (True) or off (False).
     """
     robots = [
-        GenericUrdfReacher(urdf=urdf_file, mode="acc"),
+        GenericReacher(urdf=urdf_file, mode=ControlMode.acceleration),
     ]
-    env: UrdfEnv = gym.make(
+    env: RobotEnv = gym.make(
         "urdf-env-v0",
         dt=0.01, robots=robots, render=render
     ).unwrapped.unwrapped

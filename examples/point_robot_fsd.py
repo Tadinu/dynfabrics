@@ -5,10 +5,10 @@ import numpy as np
 
 from dynfabrics.forwardkinematics.urdfFks.generic_urdf_fk import GenericURDFFk
 
-from dynfabrics.urdfenvs.urdf_common.urdf_env import UrdfEnv
-from dynfabrics.urdfenvs.robots.generic_urdf import GenericUrdfReacher
-from dynfabrics.urdfenvs.sensors.full_sensor import FullSensor
-from dynfabrics.urdfenvs.sensors.free_space_decomposition import FreeSpaceDecompositionSensor
+from dynfabrics.envs.common.urdf_env import RobotEnv
+from dynfabrics.envs.robots.generic import GenericReacher
+from dynfabrics.envs.sensors.full_sensor import FullSensor
+from dynfabrics.envs.sensors.free_space_decomposition import FreeSpaceDecompositionSensor
 
 from dynfabrics.mpscenes.obstacles.sphere_obstacle import SphereObstacle
 from dynfabrics.mpscenes.obstacles.box_obstacle import BoxObstacle
@@ -74,9 +74,9 @@ def initalize_environment(render):
         Boolean toggle to set rendering on (True) or off (False).
     """
     robots = [
-        GenericUrdfReacher(urdf="pointRobot.urdf", mode="vel"),
+        GenericReacher(urdf="pointRobot.urdf", mode=ControlMode.velocity),
     ]
-    env: UrdfEnv  = UrdfEnv(
+    env: RobotEnv = RobotEnv(
         dt=0.01, robots=robots, render=render
     ).unwrapped
     # Set the initial position and velocity of the point mass.
@@ -149,7 +149,7 @@ def set_planner(goal: GoalComposition):
         number_obstacles_sphere=0,
         number_plane_constraints=NUMBER_OF_CONSTRAINTS,
     )
-    planner.concretize(mode="vel", time_step=0.01)
+    planner.concretize(mode=ControlMode.velocity, time_step=0.01)
     return planner
 
 
