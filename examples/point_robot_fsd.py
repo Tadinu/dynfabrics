@@ -16,7 +16,7 @@ from dynfabrics.mpscenes.goals.goal_composition import GoalComposition
 
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
 
-NUMBER_OF_RAYS = 10
+FSD_RAYS_NUM = 10
 NUMBER_OF_CONSTRAINTS = 10
 
 
@@ -91,7 +91,7 @@ def initalize_environment(render):
         'lidar_sensor_joint',
         max_radius=5,
         plotting_interval=100,
-        nb_rays=NUMBER_OF_RAYS,
+        nb_rays=FSD_RAYS_NUM,
         number_constraints=NUMBER_OF_CONSTRAINTS,
     )
     # Definition of the obstacle.

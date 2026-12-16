@@ -16,7 +16,7 @@ from dynfabrics.envs.sensors.mujoco.free_space_decomposition import \
 
 logging.basicConfig(level=logging.INFO)
 
-NUMBER_OF_RAYS = 10
+FSD_RAYS_NUM = 10
 NUMBER_OF_CONSTRAINTS = 1
 constraint_0 = np.array([0, 0, 1, 0.0])
 
@@ -94,7 +94,7 @@ def initalize_environment(render: bool = True):
         'lidar_sensor_link',
         max_radius=5,
         plotting_interval=100,
-        nb_rays=NUMBER_OF_RAYS,
+        nb_rays=FSD_RAYS_NUM,
         number_constraints=NUMBER_OF_CONSTRAINTS,
         physics_engine_name="mujoco"
     )

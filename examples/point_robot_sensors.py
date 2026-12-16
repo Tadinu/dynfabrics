@@ -20,7 +20,7 @@ from point_robot_fsd import get_obstacles_fsd, get_goal_fsd
 
 logging.basicConfig(level=logging.ERROR)
 
-NUMBER_OF_RAYS = 20
+FSD_RAYS_NUM = 20
 
 
 def get_goal_sensors():
@@ -86,7 +86,7 @@ def initalize_environment(render):
         obstacle_mask=["position", "size"],
         variance=0.0,
     )
-    lidar = Lidar(4, nb_rays=NUMBER_OF_RAYS, raw_data=False)
+    lidar = Lidar(4, nb_rays=FSD_RAYS_NUM, raw_data=False)
     # Definition of the obstacle.
     obstacles = get_obstacles_fsd()
     # Definition of the goal.
@@ -137,7 +137,7 @@ def set_planner(goal: GoalComposition):
     planner.set_components(
         goal=goal,
         collision_links=collision_links,
-        number_obstacles_sphere=NUMBER_OF_RAYS,
+        number_obstacles_sphere=FSD_RAYS_NUM,
     )
     planner.concretize()
     return planner
@@ -146,9 +146,9 @@ def set_planner(goal: GoalComposition):
 def set_lidar_runtime_arguments(robot_position, lidar_observation: np.ndarray) -> dict:
     lidar_runtime_arguments = {}
     relative_positions = np.concatenate(
-        (np.reshape(lidar_observation, (NUMBER_OF_RAYS, 2)), np.zeros((NUMBER_OF_RAYS, 1))), axis=1)
-    absolute_ray_end_positions = relative_positions + np.repeat(robot_position[np.newaxis, :], NUMBER_OF_RAYS, axis=0)
-    for ray_id in range(NUMBER_OF_RAYS):
+        (np.reshape(lidar_observation, (FSD_RAYS_NUM, 2)), np.zeros((FSD_RAYS_NUM, 1))), axis=1)
+    absolute_ray_end_positions = relative_positions + np.repeat(robot_position[np.newaxis, :], FSD_RAYS_NUM, axis=0)
+    for ray_id in range(FSD_RAYS_NUM):
         lidar_runtime_arguments[f'x_obst_{ray_id}'] = absolute_ray_end_positions[ray_id]
         lidar_runtime_arguments[f'radius_obst_{ray_id}'] = 0.1
     return lidar_runtime_arguments
