@@ -65,7 +65,7 @@ class CasadiFunctionWrapper:
 
     @property
     def is_batched(self) -> bool:
-        return self._batch_size == 1
+        return self._batch_size > 1
 
     def print_self(self):
         print(f"Func Name", self._name)

@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, List
 
 from omegaconf import OmegaConf
@@ -10,23 +10,15 @@ from dynfabrics.mpscenes.obstacles.collision_obstacle import CollisionObstacle, 
 class BoxGeometryConfig(GeometryConfig):
     """Configuration dataclass for geometry.
 
-    This configuration class holds information about position
+    This configuration class holds information about pose (inheriting from GeometryConfig)
     and size of the box obstacle.
 
     Attributes:
     ------------
 
-    length: float
-        Length of the box
-    width: float
-        Width of the box
-    height: float
-        Height of the box
+    size: list[float]
     """
-
-    length: float = 1.0
-    width: float = 1.0
-    height: float = 1.0
+    size: list[float] = field(default_factory=list[float])
 
 
 @dataclass
@@ -61,19 +53,13 @@ class BoxObstacle(CollisionObstacle):
 
     def size(self) -> List[float]:
         """Get size of box obstacle, length, width, height."""
-        return [
-            self.length(),
-            self.width(),
-            self.height(),
-        ]
+        return self._config.geometry.size
 
     def limit_low(self):
         if self._config.low:
             return [
                 np.array(self._config.low.position),
-                self._config.low.length,
-                self._config.low.width,
-                self._config.low.height,
+                self._config.low.size
             ]
         else:
             return [np.ones(self.dimension()) * -1, 0, 0, 0]
@@ -82,52 +68,23 @@ class BoxObstacle(CollisionObstacle):
         if self._config.high:
             return [
                 np.array(self._config.high.position),
-                self._config.high.length,
-                self._config.high.width,
-                self._config.high.height,
+                self._config.high.size
             ]
         else:
             return [np.ones(self.dimension()) * 1, 1, 1, 1]
-
-    def length(self) -> float:
-        """
-        Get the length of the obstacle.
-        """
-        return self._config.geometry.length
-
-    def width(self) -> float:
-        """
-        Get the width of the obstacle.
-        """
-        return self._config.geometry.width
-
-    def height(self) -> float:
-        """
-        Get the height of the obstacle.
-        """
-        return self._config.geometry.height
 
     def shuffle(self) -> None:
         """
         Randomize the obstacle by shuffling the position, length, width and
         height.
         """
-        random_pos = np.random.uniform(
+        self._config.geometry.position = np.random.uniform(
             self.limit_low()[0], self.limit_high()[0], self.dimension()
-        )
-        random_length = np.random.uniform(
-            self.limit_low()[1], self.limit_high()[1], 1
-        )
-        random_width = np.random.uniform(
-            self.limit_low()[2], self.limit_high()[2], 1
-        )
-        random_height = np.random.uniform(
-            self.limit_low()[3], self.limit_high()[3], 1
-        )
-        self._config.geometry.position = random_pos.tolist()
-        self._config.geometry.length = float(random_length[0])
-        self._config.geometry.width = float(random_width[0])
-        self._config.geometry.height = float(random_height[0])
+        ).tolist()
+        self._config.geometry.size = np.random.uniform(
+            self.limit_low()[1:4],
+            self.limit_high()[1:4]
+        ).tolist()
 
     def distance(self, point: np.ndarray, **kwargs) -> float:
         """

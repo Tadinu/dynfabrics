@@ -161,6 +161,15 @@ class CollisionObstacle(MPComponent):
         pose[:3, 3] = self.position()
         return pose
 
+    def pose2(self, **kwargs) -> np.ndarray:
+        """
+        Get the pose of the obstacle, xyzw.
+        """
+        pose = np.zeros(7)
+        pose[3:] = self.orientation()
+        pose[:3] = self.position()
+        return pose
+
     def rgba(self) -> np.ndarray:
         """
         Get the color (RGBA) configuration of the obstacle.
