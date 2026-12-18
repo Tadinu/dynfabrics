@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-from typing import List
 from enum import Enum
 from abc import abstractmethod
 
@@ -10,7 +9,7 @@ from dynfabrics.mpscenes.common.errors import MissmatchDimensionError
 
 
 class SubGoalType(Enum):
-    STATIC = 0  # Note: This does not necessarily means fixed or stationary!
+    CARTESIAN = 0  # Note: This does not necessarily means fixed or stationary!
     ANALYTIC = 1
     SPLINE = 2
 
@@ -36,7 +35,7 @@ class SubGoalConfig:
 
     weight: float
     type: SubGoalType
-    indices: List[int]
+    indices: list[int]
     epsilon: float
     is_primary_goal: bool
 
@@ -52,7 +51,7 @@ class SubGoal(MPComponent):
     def epsilon(self) -> float:
         return self._config.epsilon
 
-    def indices(self) -> List[int]:
+    def indices(self) -> list[int]:
         return self._config.indices
 
     def dimension(self) -> int:

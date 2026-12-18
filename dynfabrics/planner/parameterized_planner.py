@@ -68,7 +68,7 @@ def compute_rotation_matrix(angles) -> np.ndarray:
 
 
 class ParameterizedFabricPlanner:
-    name: str
+    _name: str
     _mode: ControlMode
     _fk: ForwardKinematics
     _dof: int
@@ -79,8 +79,8 @@ class ParameterizedFabricPlanner:
     batch_size: int
     _funs: CasadiFunctionWrapper
 
-    def __init__(self, dof: int, fk: ForwardKinematics, batch_size: int = 1, **kwargs):
-        self.name = "param_planner"
+    def __init__(self, name: str, dof: int, fk: ForwardKinematics, batch_size: int = 1, **kwargs):
+        self._name = name
         self._mode = ControlMode.acceleration
         self._dof = dof
         self._config = FabricPlannerConfig(**kwargs)
@@ -527,7 +527,7 @@ class ParameterizedFabricPlanner:
 
     def set_components(self,
                        collision_links: Optional[list] = None,
-                       self_collision_pairs: Optional[dict] = None,
+                       self_collision_pairs: Optional[list[tuple[str]]] = None,
                        collision_links_esdf: Optional[list] = None,
                        goal: Optional[GoalComposition] = None,
                        limits: Optional[list] = None,
@@ -538,7 +538,7 @@ class ParameterizedFabricPlanner:
                        dynamic_obstacle_dimension: int = 3):
         collision_links = collision_links or []
         collision_links_esdf = collision_links_esdf or []
-        self_collision_pairs = self_collision_pairs or {}
+        self_collision_pairs = self_collision_pairs or []
 
         reference_parameter_list = []
         for i in range(number_dynamic_obstacles_sphere):
@@ -580,12 +580,8 @@ class ParameterizedFabricPlanner:
         for collision_link in collision_links_esdf:
             self.add_esdf_geometry(collision_link)
 
-        for self_collision_key, self_collision_list in self_collision_pairs.items():
-            for self_collision_link in self_collision_list:
-                self.add_spherical_self_collision_geometry(
-                    self_collision_key,
-                    self_collision_link
-                )
+        for self_collision_link1, self_collision_link2 in self_collision_pairs:
+            self.add_spherical_self_collision_geometry(self_collision_link1, self_collision_link2)
 
         if limits:
             for joint_index in range(len(limits)):
@@ -651,7 +647,7 @@ class ParameterizedFabricPlanner:
                 # Agnostically, all goals should be deemed dynamic
                 attractor_class = GenericDynamicAttractor
             else:
-                attractor_class = GenericAttractor if sub_goal.type() == SubGoalType.STATIC else GenericDynamicAttractor
+                attractor_class = GenericAttractor if sub_goal.type() == SubGoalType.CARTESIAN else GenericDynamicAttractor
             attractor = attractor_class(self._variables, fk_sub_goal, f"goal_{j}")
             attractor.set_potential(self.config.attractor_potential)
             attractor.set_metric(self.config.attractor_metric)
@@ -701,7 +697,7 @@ class ParameterizedFabricPlanner:
         else:
             raise Exception(f"Unknown forcing type {self._config.forcing_type}.")
 
-        func_name = f"dynfabrics_{self.name}_{mode.name}"
+        func_name = f"dynfabrics_{self._name}_{mode.name}"
         if mode == ControlMode.acceleration:
             self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": xddot}, self._batch_size)
         elif mode == ControlMode.velocity:
@@ -750,7 +746,10 @@ class ParameterizedFabricPlanner:
         The variables passed are the joint states, and the goal position.
         The action is nullified if its magnitude is very large or very small.
         """
-        if "base_transform" not in kwargs:
+        # NOTE: This depends on what is the rootlink configured as creating GenericXMLFk()
+        # If the root link is 'world', then apparently `base_transform` is always np.eye(4),
+        # so must not be specified in `kwargs`!
+        if self._fk.root_link == "world" or "base_transform" not in kwargs:
             kwargs["base_transform"] = np.eye(4)
         evaluations = self._funs.evaluate(**kwargs)
         action = evaluations[0].squeeze().cpu().numpy() if self._funs.is_batched else evaluations["action"]

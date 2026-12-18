@@ -48,13 +48,6 @@ class GoalComposition(MPComponent):
             sub_goal = self._sub_goal_creator.create_sub_goal(
                 sub_goal_type, sub_goal_name, sub_goal_dict
             )
-            if sub_goal.is_primary_goal():
-                if self._primary_goal_index >= 0:
-                    raise MultiplePrimeGoalsError(
-                        "There are multiple prime goals. Using first prime goal"
-                    )
-                else:
-                    self._primary_goal_index = len(self._sub_goals)
             self._sub_goals.append(sub_goal)
 
     def primary_goal(self) -> SubGoal:

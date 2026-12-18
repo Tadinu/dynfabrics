@@ -114,7 +114,7 @@ def initalize_environment(render=True):
             "child_link": "panda_link4",
             "desired_position": [1.5, 0.8],
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
     }
     visualize_goal_dict = deepcopy(goal_dict)

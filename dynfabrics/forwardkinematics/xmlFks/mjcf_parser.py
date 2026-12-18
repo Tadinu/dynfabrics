@@ -130,7 +130,8 @@ class MJCFparser(object):
 
     actuated_types = ["hinge", "slide"]
 
-    def __init__(self, xml: str, root_link: str = WORLD, end_links: list = None):
+    def __init__(self, xml: str, root_link: str = WORLD, end_links: list = None,
+                 assets: Optional[Dict[str, bytes]] = None):
         self._root_link = root_link
         self._end_links = [end_links] if isinstance(end_links, str) else end_links
         self.spec: mj.MjSpec = None
@@ -138,7 +139,7 @@ class MJCFparser(object):
         if xml.endswith('.xml') or xml.endswith('.mjcf'):
             self.load_from_file(xml)
         else:
-            self.load_from_string(xml)
+            self.load_from_string(xml, assets)
 
     # ----------------------------- loading ------------------------------ #
     def load_from_file(self, filename: str):

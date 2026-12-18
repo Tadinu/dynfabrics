@@ -31,7 +31,7 @@ def goal():
             "child_link": 2,
             "desired_position": [-4.0, 1.0],
             "epsilon": 0.15,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         }
     }
     goal = GoalComposition(name="goal", content_dict=goal_dict)

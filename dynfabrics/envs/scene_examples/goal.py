@@ -10,7 +10,7 @@ goal1Dict = {
     "child_link": 3,
     "desired_position": [1, 0, 0.1],
     "epsilon": 0.2,
-    "type": SubGoalType.STATIC,
+    "type": SubGoalType.CARTESIAN,
     'high': [3, 3, 0.1],
     'low': [-3, -3, 0.1],
 }
@@ -52,7 +52,7 @@ goal_composition_dict = {
         "child_link": 3,
         "desired_position": [1, 0, 0.1],
         "epsilon": 0.02,
-        "type": SubGoalType.STATIC,
+        "type": SubGoalType.CARTESIAN,
     }
 }
 goal_composition = GoalComposition(

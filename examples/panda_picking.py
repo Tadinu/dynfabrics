@@ -83,7 +83,7 @@ def create_dummy_goal() -> GoalComposition:
             "child_link": "panda_hand",
             "desired_position": whole_position,
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
         "subgoal1": {
             "weight": 3.0,
@@ -93,7 +93,7 @@ def create_dummy_goal() -> GoalComposition:
             "child_link": "panda_hand",
             "desired_position": goal_1.tolist(),
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
         "subgoal2": {
             "weight": 3.0,

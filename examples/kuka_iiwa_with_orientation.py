@@ -61,7 +61,7 @@ def initalize_environment(render=True, nr_obst: int = 0):
             "child_link": "iiwa_link_ee",
             "desired_position": [-0.24355761, -0.75252747, 0.5],
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
         "subgoal1": {
             "weight": 10.,
@@ -71,7 +71,7 @@ def initalize_environment(render=True, nr_obst: int = 0):
             "child_link": "iiwa_link_ee_x",
             "desired_position": [0.045, 0., 0.],
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
         "subgoal2": {
             "weight": 10.,
@@ -81,7 +81,7 @@ def initalize_environment(render=True, nr_obst: int = 0):
             "child_link": "iiwa_link_ee",
             "desired_position": [0.0, 0.0, 0.045],
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
 
     }

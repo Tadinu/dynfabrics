@@ -70,7 +70,7 @@ def initialize_environment(render=True):
             "child_link": "attachment",
             "desired_pose": [0.5, 0.6, 0.3, 1, 0, 0, 0],
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
         "subgoal1": {
             "weight": 1.0,
@@ -80,7 +80,7 @@ def initialize_environment(render=True):
             "child_link": "attachment",
             "desired_pose": [0.0, 0.2, 0.5, 1, 0, 0, 0],
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         }
     }
     goal = GoalComposition(name="goal", content_dict=goal_dict)

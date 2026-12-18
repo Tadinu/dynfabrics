@@ -76,7 +76,7 @@ def initalize_environment(render):
             "child_link": 'panda_hand',
             "desired_position": [4.0, -1.2, 1.0],
             "epsilon": 0.1,
-            "type": SubGoalType.STATIC
+            "type": SubGoalType.CARTESIAN
         },
         "subgoal1": {
             "weight": 5.0,
@@ -86,7 +86,7 @@ def initalize_environment(render):
             "child_link": "panda_hand",
             "desired_position": [0.0, 0.0, -0.107],
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         }
     }
     goal = GoalComposition(name="goal", content_dict=goal_dict)

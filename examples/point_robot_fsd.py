@@ -30,7 +30,7 @@ def get_goal_fsd():
             "child_link": 'base_link',
             "desired_position": [3.5, 0.5],
             "epsilon": 0.1,
-            "type": SubGoalType.STATIC
+            "type": SubGoalType.CARTESIAN
         }
     }
     goal = GoalComposition(name="goal", content_dict=goal_dict)

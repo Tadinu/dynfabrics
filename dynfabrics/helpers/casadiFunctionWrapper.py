@@ -48,7 +48,7 @@ class CasadiFunctionWrapper:
         return self._function
 
     def create_batched_func(self):
-        if self._batch_size > 1:
+        if self.is_batched:
             # Try loading batched CasADi function from disk
             try:
                 self._batched_function = CusadiFunction(self._function, self._batch_size)
@@ -65,7 +65,7 @@ class CasadiFunctionWrapper:
 
     @property
     def is_batched(self) -> bool:
-        return self._batch_size > 1
+        return self._batch_size == 1
 
     def print_self(self):
         print(f"Func Name", self._name)

@@ -105,12 +105,12 @@ def initalize_environment(render: bool = True):
             "high": high_goal_limits[arm],
             "low": low_goal_limits[arm],
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
     }
     # Transform goal and obst into world frame
     goal = GoalComposition(name="goal", content_dict=goal_dict)
-    desired_position = deepcopy(goal.primary_goal().position().tolist())
+    desired_position = deepcopy(goal.sub_goals(0).position().tolist())
     desired_position[2] -= 0.99
     desired_position[0] += 0.242
     goal_transformed_dict = deepcopy(goal_dict)

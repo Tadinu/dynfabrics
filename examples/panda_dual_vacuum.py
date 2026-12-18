@@ -63,7 +63,7 @@ def initalize_environment(render=True):
             "child_link": "vacuum1_link",
             "desired_position": [0.1, -0.6, 0.4],
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
         "subgoal1": {
             "weight": 5,
@@ -73,7 +73,7 @@ def initalize_environment(render=True):
             "child_link": "vacuum2_link",
             "desired_position": goal_1.tolist(),
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
         "subgoal2": {
             "weight": 5,
@@ -83,7 +83,7 @@ def initalize_environment(render=True):
             "child_link": "vacuum_support_link",
             "desired_position": goal_2.tolist(),
             "epsilon": 0.05,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         }
     }
     goal = GoalComposition(name="goal", content_dict=goal_dict)

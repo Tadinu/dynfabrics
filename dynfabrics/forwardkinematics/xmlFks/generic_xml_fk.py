@@ -1,4 +1,4 @@
-from typing import List, Union
+from typing import Union, Optional
 
 import casadi as ca
 import numpy as np
@@ -13,13 +13,15 @@ class GenericXMLFk(ForwardKinematics):
     def __init__(self,
                  xml: str,
                  root_link: str,
-                 end_links: List[str],
+                 end_links: list[str],
+                 assets: Optional[dict[str, bytes]] = None,
                  base_type: str = "holonomic"):
         super().__init__()
         self._desc = xml
         self._root_link = root_link
         self._end_links = end_links
         self._base_type = base_type
+        self._assets = assets
         self._mjcf = self.read_xml()
         self._n = self._mjcf.degrees_of_freedom()
         self._q_ca = ca.SX.sym("q", self._n)
@@ -33,7 +35,7 @@ class GenericXMLFk(ForwardKinematics):
         return self._n
 
     def read_xml(self) -> MJCFparser:
-        mjcf = MJCFparser(xml=self._desc, root_link=self._root_link, end_links=self._end_links)
+        mjcf = MJCFparser(xml=self._desc, root_link=self._root_link, end_links=self._end_links, assets=self._assets)
         mjcf.detect_link_names()
         mjcf.set_joint_variable_map()
         return mjcf

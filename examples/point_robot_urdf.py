@@ -76,7 +76,7 @@ def initalize_environment(render: bool, enforce_real_time: bool):
             "child_link": 'base_link',
             "desired_position": [3.5, 0.5],
             "epsilon": 0.1,
-            "type": SubGoalType.STATIC
+            "type": SubGoalType.CARTESIAN
         }
     }
     augmented_goal_dict = {

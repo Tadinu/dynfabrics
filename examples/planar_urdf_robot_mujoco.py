@@ -157,7 +157,7 @@ def initalize_environment(render=True):
             "child_link": "link4",
             "desired_pose": [1.0, 1.2, 0.3, 1, 0, 0, 0],
             "epsilon": 0.1,
-            "type": SubGoalType.STATIC,
+            "type": SubGoalType.CARTESIAN,
         },
     }
     goal = GoalComposition(name="goal", content_dict=goal_dict)

@@ -10,7 +10,7 @@ class SubGoalCreator(object):
         pass
 
     def create_sub_goal(self, sub_goal_type: SubGoalType, name: str, content_dict):
-        if sub_goal_type == SubGoalType.STATIC:
+        if sub_goal_type == SubGoalType.CARTESIAN:
             return StaticSubGoal(name=name, content_dict=content_dict)
         elif sub_goal_type in (SubGoalType.ANALYTIC, SubGoalType.SPLINE):
             return DynamicSubGoal(name=name, content_dict=content_dict)
