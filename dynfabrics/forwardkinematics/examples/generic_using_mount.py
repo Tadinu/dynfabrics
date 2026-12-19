@@ -13,7 +13,7 @@ def main():
     fk = GenericURDFFk(urdf, root_link='panda_link3', end_links='panda_leftfinger')
     T_0 = ca.SX.eye(4)
     T_0[0:3, 3] = ca.SX.zeros(3)
-    fk.set_base_transform_ca(T_0)
+    fk.set_ca_base_transform(T_0)
     n = fk.n()
     q_ca = ca.SX.sym('q', n)
     q_np = np.zeros(n)

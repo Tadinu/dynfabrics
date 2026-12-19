@@ -1,7 +1,7 @@
 import logging
 import os
 from copy import deepcopy
-from typing import Dict, List, Optional
+from typing import Optional
 
 import casadi as ca
 import deprecation
@@ -29,7 +29,8 @@ from dynfabrics.diffGeometry.speedControl import Damper
 from dynfabrics.envs.common.generic_robot import ControlMode
 from dynfabrics.forwardkinematics import LinkDescriptionNotFoundError
 from dynfabrics.forwardkinematics.fksCommon.fk import ForwardKinematics
-from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper
+from dynfabrics.helpers.casadi_func_wrapper import CasadiFunctionWrapper
+from dynfabrics.helpers.casadi_func_packer import CasadiBackendType
 from dynfabrics.helpers.constants import eps
 from dynfabrics.helpers.exceptions import ExpressionSparseError
 from dynfabrics.helpers.functions import is_sparse, parse_symbolic_input
@@ -74,18 +75,23 @@ class ParameterizedFabricPlanner:
     _dof: int
     _config: FabricPlannerConfig
     _problem_configuration: ProblemConfiguration
-    leaves: Dict[str, Leaf]
+    leaves: dict[str, Leaf]
     _ref_sign: int
     batch_size: int
     _funs: CasadiFunctionWrapper
+    _backend: CasadiBackendType
 
-    def __init__(self, name: str, dof: int, fk: ForwardKinematics, batch_size: int = 1, **kwargs):
+    def __init__(self, name: str, dof: int, fk: ForwardKinematics, batch_size: int = 1,
+                 backend: CasadiBackendType = CasadiBackendType.NATIVE, backend_options: Optional[dict] = None,
+                 **kwargs):
         self._name = name
         self._mode = ControlMode.acceleration
         self._dof = dof
         self._config = FabricPlannerConfig(**kwargs)
         self._fk = fk
         self._batch_size = batch_size
+        self._backend = backend
+        self._backend_options = backend_options
         self.initialize_joint_variables()
         self.set_base_geometry()
         self._target_velocity = np.zeros(self._geometry.x().size()[0])
@@ -101,7 +107,7 @@ class ParameterizedFabricPlanner:
     def initialize_joint_variables(self):
         self._variables = Variables(state_variables={"q": ca.SX.sym("q", self._dof),
                                                      "qdot": ca.SX.sym("qdot", self._dof),
-                                                     "base_transform": self._fk._base_transform_ca})
+                                                     "base_transform": self._fk._ca_base_transform})
 
     def set_base_geometry(self):
         # self._variables.add_parameters({"base_pose": ca.SX.sym("base_pose", 7)})
@@ -168,7 +174,7 @@ class ParameterizedFabricPlanner:
                                       leaf.geometry())
         self.leaves[leaf._leaf_name] = leaf
 
-    def get_leaves(self, leaf_names: list) -> List[Leaf]:
+    def get_leaves(self, leaf_names: list) -> list[Leaf]:
         leaves = []
         for leaf_name in leaf_names:
             if leaf_name not in self.leaves:
@@ -267,7 +273,7 @@ class ParameterizedFabricPlanner:
         return self._fk.casadi(
             self._variables.position_variable(),
             link_name,
-            base_transform=self._fk._base_transform_ca,
+            base_transform=self._fk._ca_base_transform,
             position_only=position_only)
 
     def add_capsule_sphere_geometry(self,
@@ -697,19 +703,25 @@ class ParameterizedFabricPlanner:
         else:
             raise Exception(f"Unknown forcing type {self._config.forcing_type}.")
 
-        func_name = f"dynfabrics_{self._name}_{mode.name}"
+        # NOTE: compute_action() always passes base_transform = I when the root link is the world frame (or the
+        # caller gives none). Folding it into the graph removes ~7 % of the operations; the wrapper
+        # falls back to the plain CasADi call if a different transform is ever passed.
+        kw = dict(backend=self._backend,
+                  fixed_inputs={"base_transform": np.eye(4)} if "base_transform" in self.variables.as_dict() else {},
+                  backend_options=self._backend_options)
         if mode == ControlMode.acceleration:
-            self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": xddot}, self._batch_size)
+            action = xddot
         elif mode == ControlMode.velocity:
             action = self._geometry.xdot() + time_step * xddot
-            self._funs = CasadiFunctionWrapper(func_name, self.variables, {"action": action}, self._batch_size)
+        self._funs = CasadiFunctionWrapper(name=f"dynfabrics_{self._name}_{mode.name}", variables=self.variables,
+                                           expressions={"action": action}, batch_size=self._batch_size, **kw)
 
     def serialize(self, file_name: str):
         """
         Serializes the fabric planner.
 
         The file can be loaded using the serialized_planner.
-        Essentially, only the casadiFunctionWrapper is serialized using
+        Essentially, only the CasadiFunctionWrapper is serialized using
         pickle.
         """
         self._funs.serialize(file_name)
@@ -722,8 +734,7 @@ class ParameterizedFabricPlanner:
         You can use that using the syntax ca.Function.load(file_name).
         Note that passing arguments as dictionary is not supported then.
         """
-        function = self._funs.function()
-        function.save(file_name)
+        self._funs.function.save(file_name)
 
     def export_as_c(self, file_name: str):
         """
@@ -734,7 +745,7 @@ class ParameterizedFabricPlanner:
             filepath += os.sep
 
         gen = ca.CodeGenerator(filename)
-        gen.add(self._funs.function())
+        gen.add(self._funs.function)
         gen.generate(filepath)
 
     """ RUNTIME METHODS """
@@ -747,16 +758,27 @@ class ParameterizedFabricPlanner:
         The action is nullified if its magnitude is very large or very small.
         """
         # NOTE: This depends on what is the rootlink configured as creating GenericXMLFk()
-        # If the root link is 'world', then apparently `base_transform` is always np.eye(4),
-        # so must not be specified in `kwargs`!
-        if self._fk.root_link == "world" or "base_transform" not in kwargs:
+        # If the root link is 'world', then apparently `base_transform` is always np.eye(4)!
+        if "base_transform" in kwargs:
+            if self._fk.root_link == "world":
+                assert np.equal(kwargs["base_transform"], np.eye(4)), \
+                    "world-rooted robot's base transform must be Identity!"
+        else:
             kwargs["base_transform"] = np.eye(4)
         evaluations = self._funs.evaluate(**kwargs)
-        action = evaluations[0].squeeze().cpu().numpy() if self._funs.is_batched else evaluations["action"]
+        action = evaluations[0].squeeze().cpu().numpy() if (self._backend == CasadiBackendType.CUSADI) \
+            else evaluations["action"]
         # Debugging
         # logging.debug(f"alhpa_forced_geometry: {evaluations['alpha_forced_geometry']}")
         # logging.debug(f"alpha_geometry: {evaluations['alpha_geometry']}")
         # logging.debug(f"beta : {evaluations['beta']}")
+        if action.ndim > 1:  # batched backends: the same safeguards, per instance
+            magnitude = np.linalg.norm(action, axis=-1)
+            invalid = (magnitude < eps) | (magnitude > 1 / eps)
+            if invalid.any():
+                logging.warning(f"Fabrics: zeroing {int(invalid.sum())} instances with invalid action magnitude")
+                action[invalid] = 0.0
+            return action
         action_magnitude = np.linalg.norm(action)
         if action_magnitude < eps:
             logging.warning(f"Fabrics: Avoiding small action with magnitude {action_magnitude}")

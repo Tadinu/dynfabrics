@@ -241,7 +241,7 @@
                                                 <body name="attachment">
                                                     <site name="attachment_site"/>
                                                     <site name="ee_site" pos="0 0 0.1"/>
-                                                    <geom name="palm" class="fabric" type="sphere" pos="0 0 0.1"
+                                                    <geom class="fabric" type="sphere" pos="0 0 0.1"
                                                           size="0.05"
                                                           rgba="1 0 0 1"
                                                           group="2"/>

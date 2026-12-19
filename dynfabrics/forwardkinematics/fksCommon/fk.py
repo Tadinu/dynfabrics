@@ -12,10 +12,10 @@ class ForwardKinematics():
     _end_links: list[str]
 
     def __init__(self):
-        self._base_transform_ca = ca.SX.sym("base_transform", 4, 4)
+        self._ca_base_transform = ca.SX.sym("base_transform", 4, 4)
 
-    def set_base_transform_ca(self, base_transform: ca.SX):
-        self._base_transform_ca = base_transform
+    def set_ca_base_transform(self, base_transform: ca.SX):
+        self._ca_base_transform = base_transform
 
     def n(self) -> int:
         return self._n
@@ -27,7 +27,7 @@ class ForwardKinematics():
     @property
     def end_links(self) -> list[str]:
         return self._end_links
-    
+
     def casadi(self, q: ca.SX,
                child_link: Union[int, str],
                parent_link: Union[int, str, None] = None,

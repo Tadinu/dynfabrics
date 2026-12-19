@@ -1,4 +1,3 @@
-import torch
 import numpy as np
 import os
 import pickle
@@ -7,7 +6,10 @@ import bz2
 import logging
 
 import casadi as ca
-from cusadi import CusadiFunction
+from cusadi.CusadiFunction import CusadiFunction
+from dynfabrics.helpers.casadi_func_packer import (CasadiBackendType, CasadiBackendUnavailable, CasadiFastEvaluator,
+                                                   CasadiNativeEvaluator, Cusadi2Evaluator,
+                                                   casadi_pack_func)
 from dynfabrics.helpers.variables import Variables
 
 
@@ -16,11 +18,33 @@ class InputMissmatchError(Exception):
 
 
 class CasadiFunctionWrapper:
+    """Evaluates a CasADi function by keyword.
+
+    backend
+        "casadi"   Plain `ca.Function` call (default; unchanged behaviour).
+        "native"   The function is packed into one flat vector, constants in `fixed_inputs` are folded
+                   into the graph, and the result is compiled with the C compiler and called through
+                   ctypes: ~6 us instead of ~270 us per call for the panda planner. Batches are looped.
+        "cusadi2"  Packed function as a cusadi2 GPU plan, evaluated for the whole batch in one launch.
+        "cusadi"   CusADi batched-args function (batch_size > 1).
+
+    fixed_inputs
+        {input name: value} folded into the graph for "native"/"cusadi2". The wrapper checks at every
+        call that the runtime value still equals the folded one and otherwise uses the plain CasADi call.
+    backend_options
+        e.g. {"dtype": np.float32} for the cusadi2 backend.
+    """
+
+    # defaults so that subclasses that skip __init__ (CasadiFunctionWrapper_deserialized) still work
     def __init__(self, name: str, variables: Variables, expressions: dict,
-                 batch_size: int = 1):
+                 batch_size: int = 1, backend: CasadiBackendType = CasadiBackendType.CASADI, fixed_inputs: dict = None,
+                 backend_options: dict = None):
         self._name = name
         self._batch_size = batch_size
-        self._inputs = variables.asDict()
+        self._backend = backend
+        self._fixed_inputs = {k: np.asarray(v, dtype=float) for k, v in (fixed_inputs or {}).items()}
+        self._backend_options = backend_options or {}
+        self._inputs = variables.as_dict()
         self._expressions = expressions
         self._argument_dictionary = variables.parameters_values()
 
@@ -29,8 +53,17 @@ class CasadiFunctionWrapper:
         self._expression_keys = []
         self._expression_values = []
         self._function: ca.Function = None
-        self._batched_function = None
+        self._cusadi_function: CusadiFunction = None
+        self._fast_evaluator: CasadiFastEvaluator = None
         self.create_functions()
+
+    @property
+    def function(self) -> ca.Function:
+        return self._function
+
+    @property
+    def is_batched(self) -> bool:
+        return self._batch_size > 1
 
     def create_functions(self):
         for input_key, input_value in self._inputs.items():
@@ -42,30 +75,51 @@ class CasadiFunctionWrapper:
         self.print_self()
         self._function = ca.Function(self._name, self._input_values, self._expression_values, self._input_keys,
                                      self._expression_keys)
-        self.create_batched_func()
+        self._input_name_set = set(self._input_keys)
 
-    def function(self) -> ca.Function:
-        return self._function
+        # Create backends
+        if self._backend == CasadiBackendType.CUSADI:
+            self.create_cusadi_func()
+        elif self._backend in (CasadiBackendType.NATIVE, CasadiBackendType.CUSADI2):
+            self.create_fast_evaluator()
 
-    def create_batched_func(self):
-        if self.is_batched:
-            # Try loading batched CasADi function from disk
-            try:
-                self._batched_function = CusadiFunction(self._function, self._batch_size)
-            except:
-                # Save batched CasADi function to disk
-                casadi_filename = f"{self._name}.casadi"
-                self._function.save(casadi_filename)
-                print(f"Saved batched CasADi function to {os.path.abspath(casadi_filename)} "
-                      f"- Batch size: {self._batch_size}")
-                assert False, (f"Failed to load batched function for {self._name}\n"
-                               f"For it to be invoked(evaluated), Please compile `{casadi_filename}` to `lib{self._name}.so`\n"
-                               f"by Cusadi's `run_codegen.py --fn={self._name}`\n"
-                               f"Note: Make sure CMakeCache.txt is removed beforehands!")
+    def create_cusadi_func(self):
+        assert self.is_batched, "CusADi function is only used for batch_size > 1!"
+        # Try loading batched CasADi function from disk
+        try:
+            from cusadi import CusadiFunction  # legacy backend, imported only when used
+            self._cusadi_function = CusadiFunction(self._function, self._batch_size)
+        except:
+            # Save batched CasADi function to disk
+            casadi_filename = f"{self._name}.casadi"
+            self._function.save(casadi_filename)
+            print(f"Saved batched CasADi function to {os.path.abspath(casadi_filename)} "
+                  f"- Batch size: {self._batch_size}")
+            assert False, (f"Failed to load batched function for {self._name}\n"
+                           f"For it to be invoked(evaluated), Please compile `{casadi_filename}` to `lib{self._name}.so`\n"
+                           f"by Cusadi's `run_codegen.py --fn={self._name}`\n"
+                           f"Note: Make sure CMakeCache.txt is removed beforehands!")
 
-    @property
-    def is_batched(self) -> bool:
-        return self._batch_size > 1
+    def create_fast_evaluator(self):
+        try:
+            self._func_spec = casadi_pack_func(self._function, self._fixed_inputs)
+            if self._backend == CasadiBackendType.NATIVE:
+                self._fast_evaluator = CasadiNativeEvaluator(self._func_spec.fn,
+                                                             **{k: v for k, v in self._backend_options.items()
+                                                                if k in ("march_native", "opt")})
+            else:
+                self._fast_evaluator = Cusadi2Evaluator(self._func_spec.fn,
+                                                        dtype=self._backend_options.get("dtype", np.float64))
+        except CasadiBackendUnavailable as e:
+            logging.warning(f"{self._name}: backend '{self._backend.name}' unavailable, using plain CasADi. {e}")
+            self._backend, self._fast_evaluator = CasadiBackendType.CASADI, None
+            return
+        self._pack = list(zip(self._func_spec.free_names, self._func_spec.slices))
+        self._matrix_inputs = self._func_spec.matrix_inputs
+        self._out_meta = []
+        for k, key in enumerate(self._function.name_out()):
+            sp = self._function.sparsity_out(k)
+            self._out_meta.append((key, sp.is_dense(), sp.shape, sp))
 
     def print_self(self):
         print(f"Func Name", self._name)
@@ -77,11 +131,12 @@ class CasadiFunctionWrapper:
 
     def print_batched_function(self, inputs, post_evaluation: bool):
         import inspect
+        import torch
         # print(inspect.signature(self._batched_function.evaluate))
         # print(inspect.getsource(type(self._batched_function).evaluate))
         # print(inspect.getsource(type(self._batched_function)._prepareInputTensor))
 
-        assert len(inputs) == self._batched_function.fn_casadi.n_in()
+        assert len(inputs) == self._cusadi_function.fn_casadi.n_in()
 
         for i, (key, tensor) in enumerate(zip(self._input_keys, inputs)):
             print(
@@ -92,11 +147,11 @@ class CasadiFunctionWrapper:
                 f"device={tensor.device}, "
                 f"contiguous={tensor.is_contiguous()}"
             )
-        print("num_instances:", self._batched_function.num_instances)
-        print("n_in:", self._batched_function.fn_casadi.n_in())
+        print("num_instances:", self._cusadi_function.num_instances)
+        print("n_in:", self._cusadi_function.fn_casadi.n_in())
 
-        print(inspect.getsource(type(self._batched_function).__init__))
-        print(inspect.getsource(type(self._batched_function)._setup))
+        print(inspect.getsource(type(self._cusadi_function).__init__))
+        print(inspect.getsource(type(self._cusadi_function)._setup))
 
         print("POST EVALUATION ---------------------------")
         if post_evaluation:
@@ -109,11 +164,11 @@ class CasadiFunctionWrapper:
             torch.set_printoptions(precision=12)
             print("q diff   :", (inputs[0][0] - inputs[0][1]).abs().max().item())
             print("qdot diff:", (inputs[1][0] - inputs[1][1]).abs().max().item())
-            print("out diff :", (self._batched_function.outputs_sparse[0][0] -
-                                 self._batched_function.outputs_sparse[0][1]).abs().max().item())
+            print("out diff :", (self._cusadi_function.outputs_sparse[0][0] -
+                                 self._cusadi_function.outputs_sparse[0][1]).abs().max().item())
 
             # GPU vs CPU
-            gpu = self._batched_function.outputs_sparse[0].cpu().numpy()
+            gpu = self._cusadi_function.outputs_sparse[0].cpu().numpy()
             ref = np.stack([self._function(*[inputs[i][b].cpu().numpy().reshape(self._function.size_in(i), order="F")
                                              for i in range(self._function.n_in())]).full().ravel()
                             for b in range(self._batch_size)])
@@ -125,18 +180,87 @@ class CasadiFunctionWrapper:
             pickle.dump(self._function.serialize(), f)
             pickle.dump(self._argument_dictionary, f)
 
+    def _fixed_inputs_unchanged(self) -> bool:
+        d = self._argument_dictionary
+        for name, val in self._fixed_inputs.items():
+            if name in d and not np.array_equal(d[name], val):
+                return False
+        return True
+
+    def _pack_one(self, buf: np.ndarray) -> None:
+        d = self._argument_dictionary
+        for name, slice in self._pack:
+            try:
+                v = d[name]
+            except KeyError:
+                raise InputMissmatchError(f"Found missing input: {name}") from None
+            try:
+                buf[slice] = v
+            except ValueError:  # (n, 1) columns, matrices: structural nonzeros are column-major
+                buf[slice] = np.ravel(np.asarray(v, dtype=float), order="F")
+
+    def _pack_batch(self) -> np.ndarray:
+        B, d, cols = self._batch_size, self._argument_dictionary, []
+        for name, slice in self._pack:
+            size = slice.stop - slice.start
+            try:
+                arr = np.asarray(d[name], dtype=float)
+            except KeyError:
+                raise InputMissmatchError(f"Found missing input: {name}") from None
+            if name in self._matrix_inputs:
+                arr = arr.ravel(order="F")[None, :] if arr.ndim == 2 else arr.transpose(0, 2, 1).reshape(arr.shape[0],
+                                                                                                         -1)
+            elif arr.ndim == 0:
+                arr = arr.reshape(1, 1)
+            elif arr.ndim == 1:
+                arr = arr[None, :]  # one value shared by the whole batch
+            else:
+                arr = arr.reshape(arr.shape[0], -1)  # leading axis is the batch
+            if arr.shape[1] != size or arr.shape[0] not in (1, B):
+                raise InputMissmatchError(f"input {name}: expected {size} values per instance "
+                                          f"(batch {B}), got array of shape {np.shape(d[name])}")
+            cols.append(np.broadcast_to(arr, (B, size)))
+        return np.concatenate(cols, axis=1)
+
+    def _evaluate_fast(self) -> dict:
+        if not self.is_batched and self._backend == CasadiBackendType.NATIVE:
+            self._pack_one(self._fast_evaluator.input_buffer)
+            raw = [o.copy() for o in self._fast_evaluator.eval_into_buffer()]
+        else:
+            raw = self._fast_evaluator.batch(self._pack_batch())
+            if not self.is_batched:  # single instance on a batch backend: drop the batch axis
+                raw = [r[0] for r in raw]
+        out = {}
+        for (key, dense, shape, sp), nz in zip(self._out_meta, raw):
+            if not dense:  # rare: sparse output, expand with CasADi
+                nz = [np.array(ca.DM(sp, v)) for v in (nz if self.is_batched else nz[None, :])]
+                nz = np.stack(nz) if self.is_batched else nz[0]
+                out[key] = nz[..., 0] if shape[1] == 1 else nz
+                continue
+            if shape[1] == 1:  # column vector / scalar -> 1-D
+                out[key] = nz
+            else:  # matrix: nonzeros are column-major
+                out[key] = (nz.reshape(-1, shape[1], shape[0]).transpose(0, 2, 1) if self.is_batched
+                            else nz.reshape(shape, order="F"))
+        return out
+
     def evaluate(self, **kwargs):
         self.process_inputs(**kwargs)
 
-        # Run Cusadi
-        if self._batched_function:
+        # 1- Fast evaluator (Native, Cusadi2)
+        if self._fast_evaluator and self._fixed_inputs_unchanged():
+            return self._evaluate_fast()
+
+        # 2- Cusadi evaluator
+        if self._cusadi_function:
+            import torch
             inputs = [torch.as_tensor(kwargs[key], dtype=torch.float64, device="cuda").contiguous()
                       for key in self._input_keys]
-            self._batched_function.evaluate(inputs)
+            self._cusadi_function.evaluate(inputs)
             # self.print_batched_function(inputs, post_evaluation=True)
-            return self._batched_function.outputs_sparse
+            return self._cusadi_function.outputs_sparse
 
-        # Run Casadi
+        # 3- Casadi evaluator
         try:
             # print(self._function.generate())
             # print(len(self._function.name_in()), self._function.name_in())
@@ -153,6 +277,8 @@ class CasadiFunctionWrapper:
             msg += f"Found unexpected inputs: {unique_received}\n"
             msg += f"Found missing inputs: {unique_expected}\n"
             raise InputMissmatchError(msg)
+
+        # 3.1- Casadi evaluator: Post-processing `output_dict`
         for key, value in output_dict.items():
             if value.size() == (1, 1):
                 output_dict[key] = np.array(value)[:, 0]
@@ -163,8 +289,11 @@ class CasadiFunctionWrapper:
         return output_dict
 
     def process_inputs(self, **kwargs):
+        names = getattr(self, "_input_name_set", ())
         for key in kwargs:  # pragma no cover
-            if key == 'x_obst' or key == 'x_obsts':
+            if key in names:
+                self._argument_dictionary[key] = kwargs[key]
+            elif key == 'x_obst' or key == 'x_obsts':
                 obstacle_dictionary = {}
                 for j, x_obst_j in enumerate(kwargs[key]):
                     obstacle_dictionary[f'x_obst_{j}'] = x_obst_j
@@ -227,7 +356,7 @@ class CasadiFunctionWrapper_deserialized(CasadiFunctionWrapper):
 
     def __init__(self, file_name: str):
         if os.path.isfile(file_name):
-            logging.info(f"Initializing casadiFunctionWrapper from {file_name}")
+            logging.info(f"Initializing CasadiFunctionWrapper from {file_name}")
             data = bz2.BZ2File(file_name, 'rb')
             self._function = ca.Function().deserialize(cPickle.load(data))
             self._argument_dictionary = cPickle.load(data)

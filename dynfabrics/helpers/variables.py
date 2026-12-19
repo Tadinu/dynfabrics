@@ -79,11 +79,11 @@ class Variables(object):
             assert isinstance(key, str)
             assert isinstance(self._parameters[key], ca.SX)
 
-    def asDict(self):
-        joinedDict = {}
-        joinedDict.update(self._state_variables)
-        joinedDict.update(self._parameters)
-        return joinedDict
+    def as_dict(self):
+        vars_params = {}
+        vars_params.update(self._state_variables)
+        vars_params.update(self._parameters)
+        return vars_params
 
     def __add__(self, b):
         joined_state_variables = deepcopy(self._state_variables)

@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from dynfabrics.diffGeometry.diffMap import DifferentialMap, DynamicDifferentialMap
 from dynfabrics.helpers.variables import Variables
-from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper
+from dynfabrics.helpers.casadi_func_wrapper import CasadiFunctionWrapper
 
 
 class Geometry:

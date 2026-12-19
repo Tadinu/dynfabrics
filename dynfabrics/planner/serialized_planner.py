@@ -1,6 +1,6 @@
 import logging
 from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
-from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper_deserialized
+from dynfabrics.helpers.casadi_func_wrapper import CasadiFunctionWrapper_deserialized
 
 
 class SerializedFabricPlanner(ParameterizedFabricPlanner):

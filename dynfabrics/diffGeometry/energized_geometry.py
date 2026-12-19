@@ -10,7 +10,7 @@ from dynfabrics.diffGeometry.casadi_helpers import outerProduct
 
 from dynfabrics.helpers.constants import eps
 from dynfabrics.helpers.functions import joinRefTrajs
-from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper
+from dynfabrics.helpers.casadi_func_wrapper import CasadiFunctionWrapper
 
 
 class EnergizedGeometry(Spec):

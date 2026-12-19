@@ -9,6 +9,7 @@ from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner
 from dynfabrics.envs.generic_mujoco.generic_mujoco_env import GenericMujocoEnv
 from dynfabrics.envs.common import MJ_GEOM_TYPES
 from dynfabrics.envs.common.generic_robot import GenericRobot, ControlMode
+from dynfabrics.casadi_backend.casadi_backend_type import CasadiBackendType
 
 PANDA_DYNFABRICS_XML_PATH = "./panda/xml/panda_palm_nohand_dynfabrics.xml"
 
@@ -91,7 +92,8 @@ def initialize_environment(render=True):
     return (env, goal, obstacles)
 
 
-def set_planner(env, goal: GoalComposition, obstacles, dt: float):
+def set_planner(env, goal: GoalComposition, obstacles, dt: float, backend: CasadiBackendType = CasadiBackendType.CASADI,
+                batch_size: int = 1, backend_options: dict = None):
     """
     Initializes the fabric planner for the panda robot.
 
@@ -140,6 +142,9 @@ def set_planner(env, goal: GoalComposition, obstacles, dt: float):
     planner = ParameterizedFabricPlanner(
         len(env.joint_names),
         kindyn,
+        batch_size=batch_size,
+        backend=backend,
+        backend_options=backend_options,
         collision_geometry=collision_geometry,
         geometry_plane_constraint=geometry_plane_constraint,
     )
@@ -174,6 +179,29 @@ def forward_simulate(planner: ParameterizedFabricPlanner,
         dq = alpha * dq + (1 - alpha) * dq_new
         q += dq * dt
 
+    return trajectory
+
+
+def forward_simulate_batched(planner: ParameterizedFabricPlanner,
+                             q0: np.ndarray,
+                             arguments: dict,
+                             n_steps: int,
+                             dt: float) -> np.ndarray:
+    """Open-loop rollouts of B fabric planners at once, e.g. for sampling-based tuning or MPPI.
+
+    The planner must have been created with `batch_size=B` and a batched backend
+    ("cusadi2" for the GPU, "native" for a CPU loop). `q0` has shape (B, dof). Every entry of
+    `arguments` is either one value shared by all instances (shape (n,), as in `forward_simulate`) or
+    one value per instance (shape (B, n)), e.g. a different goal or obstacle position per rollout.
+    Returns an array of shape (n_steps, B, dof).
+    """
+    trajectory = np.zeros((n_steps,) + q0.shape)
+    q = q0.copy()
+    dq = np.zeros_like(q)
+    for i in range(n_steps):
+        trajectory[i] = q
+        dq = planner.compute_action(q=q, qdot=dq, **arguments)
+        q += dq * dt
     return trajectory
 
 

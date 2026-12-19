@@ -9,7 +9,7 @@ from dynfabrics.diffGeometry.diffMap import DifferentialMap, DynamicDifferential
 
 from dynfabrics.helpers.functions import joinRefTrajs, is_sparse
 from dynfabrics.helpers.variables import Variables
-from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper
+from dynfabrics.helpers.casadi_func_wrapper import CasadiFunctionWrapper
 
 from dynfabrics.helpers.constants import eps
 

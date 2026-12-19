@@ -50,8 +50,8 @@ class GenericXMLFk(ForwardKinematics):
             else:
                 q = self._q_ca
             fname = "fk" + "".join(c if c.isalnum() else "_" for c in link)
-            self._fks[link] = ca.Function(fname, [self._base_transform_ca, q],
-                                          [self.casadi(q, link, base_transform=self._base_transform_ca)])
+            self._fks[link] = ca.Function(fname, [self._ca_base_transform, q],
+                                          [self.casadi(q, link, base_transform=self._ca_base_transform)])
 
     def casadi(self,
                q: ca.SX,

@@ -1,7 +1,7 @@
 import casadi as ca
 import numpy as np
 
-from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper
+from dynfabrics.helpers.casadi_func_wrapper import CasadiFunctionWrapper
 from dynfabrics.helpers.variables import Variables
 
 

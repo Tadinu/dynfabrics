@@ -7,7 +7,7 @@ from dynfabrics.diffGeometry.diffMap import DifferentialMap, DynamicDifferential
 from dynfabrics.helpers.constants import eps
 from dynfabrics.helpers.functions import checkCompatability, is_sparse
 
-from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper
+from dynfabrics.helpers.casadi_func_wrapper import CasadiFunctionWrapper
 from dynfabrics.helpers.variables import Variables
 
 

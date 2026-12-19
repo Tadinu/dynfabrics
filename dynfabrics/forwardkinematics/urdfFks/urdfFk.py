@@ -48,8 +48,8 @@ class URDFForwardKinematics(ForwardKinematics):
                 q = ca.vcat([self._q_base, self._q_ca])
             else:
                 q = self._q_ca
-            ca_fun = ca.Function("fk" + link, [self._base_transform_caq],
-                                 [self.casadi(q, link, base_transform=self._base_transform_ca)])
+            ca_fun = ca.Function("fk" + link, [self._ca_base_transform],
+                                 [self.casadi(q, link, base_transform=self._ca_base_transform)])
             self._fks[link] = ca_fun
 
     def casadi(self, q: ca.SX,

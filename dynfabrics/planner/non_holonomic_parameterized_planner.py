@@ -9,7 +9,7 @@ from dynfabrics.planner.parameterized_planner import ParameterizedFabricPlanner,
 from dynfabrics.diffGeometry.energy import Lagrangian
 from dynfabrics.diffGeometry.geometry import Geometry
 from dynfabrics.diffGeometry.energized_geometry import WeightedGeometry
-from dynfabrics.helpers.casadiFunctionWrapper import CasadiFunctionWrapper
+from dynfabrics.helpers.casadi_func_wrapper import CasadiFunctionWrapper
 from dynfabrics.helpers.functions import parse_symbolic_input
 
 
